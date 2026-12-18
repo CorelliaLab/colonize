@@ -1,5 +1,7 @@
 # Colonize — Stigmergic Autonomous Lunar Base Swarm
 
+**Live 3D Demo:** https://corellialab.github.io/colonize/
+
 An autonomous multi-agent swarm simulation in which homogeneous lunar bots land with finite starter payload, forage nearby lunar regolith, ilmenite ore, and crater water-ice using evaporating pheromone trails, and construct a verified **pressurized underground moonbase** via hybrid stigmergy and Bonabeau response-threshold role switching.
 
 ## What the Swarm Builds & Verifies
