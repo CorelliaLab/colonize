@@ -18,6 +18,9 @@ Rendered online with KaTeX mathematics, Mermaid architecture diagrams, and dark/
 6. [Explainable Swarm Telemetry & Physically Rich Three.js Demo UX](./docs/monographs/06-telemetry-and-threejs-ux.md)
 7. [Verified Open-Source GitHub Repositories & Reusable Resource Catalog](./docs/monographs/07-oss-repos-and-resources.md)
 8. [Colonize v2 System Architecture — Synthesis & Implementation Blueprint](./docs/monographs/08-system-architecture.md)
+9. [Workpiece-Actuated & Ground-Level Assembly: Rotating Rigs, Jack-Up Builds, Tilt-Up & Caisson Pits](./docs/monographs/09-workpiece-actuated-assembly.md)
+10. [Cranes, Hanging Rigs & Mobile Cable-Driven Swarms](./docs/monographs/10-cranes-and-hanging-rigs.md)
+11. [Elevation Architecture Trade Study, Audited OSS Catalog & Colonize v2.1 Blueprint](./docs/monographs/11-elevation-trade-study-and-v2-1-architecture.md)
 
 ## What the Swarm Builds & Verifies
 

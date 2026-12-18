@@ -13,10 +13,13 @@ import md05 from '../docs/monographs/05-robot-hardware-mvp.md?raw';
 import md06 from '../docs/monographs/06-telemetry-and-threejs-ux.md?raw';
 import md07 from '../docs/monographs/07-oss-repos-and-resources.md?raw';
 import md08 from '../docs/monographs/08-system-architecture.md?raw';
+import md09 from '../docs/monographs/09-workpiece-actuated-assembly.md?raw';
+import md10 from '../docs/monographs/10-cranes-and-hanging-rigs.md?raw';
+import md11 from '../docs/monographs/11-elevation-trade-study-and-v2-1-architecture.md?raw';
 
 interface MonographEntry {
   id: string;
-  series: 'foundations' | 'engineering';
+  series: 'foundations' | 'engineering' | 'elevation';
   code: string;
   shortTitle: string;
   fileName: string;
@@ -96,6 +99,30 @@ const VOLUMES: MonographEntry[] = [
     fileName: '08-system-architecture.md',
     markdown: md08,
   },
+  {
+    id: '09-workpiece-rigs',
+    series: 'elevation',
+    code: 'VOL. 09',
+    shortTitle: 'Workpiece-Actuated Rigs: Rotary, Jack-Up & Tilt-Up',
+    fileName: '09-workpiece-actuated-assembly.md',
+    markdown: md09,
+  },
+  {
+    id: '10-cranes-hanging-rigs',
+    series: 'elevation',
+    code: 'VOL. 10',
+    shortTitle: 'Cranes, Hanging CDPRs & Mobile Cable Swarms',
+    fileName: '10-cranes-and-hanging-rigs.md',
+    markdown: md10,
+  },
+  {
+    id: '11-elevation-trade-study',
+    series: 'elevation',
+    code: 'VOL. 11',
+    shortTitle: 'Elevation Trade Study, OSS & v2.1 Blueprint',
+    fileName: '11-elevation-trade-study-and-v2-1-architecture.md',
+    markdown: md11,
+  },
 ];
 
 interface RenderedResult {
@@ -144,8 +171,8 @@ function renderMarkdown(rawMd: string): RenderedResult {
     const trimmed = tex.trim();
     // Never match across Markdown table column separators or plain prose/currency spans
     if (
-      trimmed.includes('|') ||
-      /^\d[\d,.]*(\s|$)/.test(trimmed) && !/[\\^_=<>]/.test(trimmed) ||
+      /\s\|\s/.test(trimmed) ||
+      (/^\d[\d,.]*(\s|$)/.test(trimmed) && !/[\\^_=<>]/.test(trimmed)) ||
       /\.\s+[A-Z]/.test(trimmed)
     ) {
       return full;
@@ -293,6 +320,7 @@ function renderSidebar(): void {
 
   renderGroup('Foundations & Benchmark', VOLUMES.filter((v) => v.series === 'foundations'));
   renderGroup('Hardware, UX, OSS & Architecture', VOLUMES.filter((v) => v.series === 'engineering'));
+  renderGroup('Elevation Paradigms (Cranes & Rigs)', VOLUMES.filter((v) => v.series === 'elevation'));
 }
 
 function buildTocAndWireLinks(): void {
