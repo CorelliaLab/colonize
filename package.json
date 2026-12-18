@@ -1,13 +1,27 @@
 {
   "name": "colonize",
   "version": "0.1.0",
-  "description": "Stigmergic autonomous swarm construction of an underground lunar base in a 3D voxel world with WarpCraft export.",
+  "description": "Stigmergic autonomous swarm construction of planetary structures with 3D WebGL viewer and research monographs.",
   "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "node scripts/build_artifact.mjs && tsc --noEmit && vite build && node scripts/assemble_pages.mjs",
+    "preview": "vite preview",
     "verify": "node scripts/verify.mjs",
     "export": "node scripts/export_warpcraft.mjs",
     "build-artifact": "node scripts/build_artifact.mjs",
     "serve": "node scripts/serve.mjs"
+  },
+  "dependencies": {
+    "katex": "^0.16.21",
+    "marked": "^15.0.7",
+    "mermaid": "^11.6.0"
+  },
+  "devDependencies": {
+    "@types/katex": "^0.16.7",
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2"
   },
   "license": "MIT"
 }

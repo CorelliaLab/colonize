@@ -22,18 +22,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Assemble site
-        run: |
-          node scripts/build_artifact.mjs
-          mkdir -p _site
-          cp dist/colonize_standalone.html _site/index.html
-          cp -r site _site/site
-          cp -r src _site/src
-          cp -r exports _site/exports
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build simulator and monograph viewer
+        run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: ./dist_site
 
   deploy:
     needs: build

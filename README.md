@@ -1,8 +1,23 @@
 # Colonize — Stigmergic Autonomous Lunar Base Swarm
 
-**Live 3D Demo:** https://corellialab.github.io/colonize/
+- **Research Monographs (GitHub Pages Reader):** https://corellialab.github.io/colonize/monographs.html
+- **Live 3D Demo (Iteration 1):** https://corellialab.github.io/colonize/
 
-An autonomous multi-agent swarm simulation in which homogeneous lunar bots land with finite starter payload, forage nearby lunar regolith, ilmenite ore, and crater water-ice using evaporating pheromone trails, and construct a verified **pressurized underground moonbase** via hybrid stigmergy and Bonabeau response-threshold role switching.
+An autonomous multi-agent swarm simulation and research monograph series exploring stigmergic, ground-climbing collective construction for planetary shelters and bases.
+
+## Research Monographs (Foundations for Iteration 2)
+
+Rendered online with KaTeX mathematics, Mermaid architecture diagrams, and dark/paper themes at [monographs.html](https://corellialab.github.io/colonize/monographs.html) from [`docs/monographs/`](./docs/monographs/00-index.md):
+
+0. [Master Index, Reading Map & Glossary](./docs/monographs/00-index.md)
+1. [Hive Intelligences & Collective Building in Biology](./docs/monographs/01-biology-hive-construction.md)
+2. [Swarm Intelligence in Collective Robotic Construction](./docs/monographs/02-robotics-swarm-construction.md)
+3. [Target Object Trade Study: Corbelled Lunar Vault](./docs/monographs/03-target-object-benchmark.md)
+4. [Algorithms & Control Methods for Decentralized Object Construction](./docs/monographs/04-construction-algorithms.md)
+5. [Climbing Construction Rover Hardware & Tabletop MVP (`Colonize-M1`)](./docs/monographs/05-robot-hardware-mvp.md)
+6. [Explainable Swarm Telemetry & Physically Rich Three.js Demo UX](./docs/monographs/06-telemetry-and-threejs-ux.md)
+7. [Verified Open-Source GitHub Repositories & Reusable Resource Catalog](./docs/monographs/07-oss-repos-and-resources.md)
+8. [Colonize v2 System Architecture — Synthesis & Implementation Blueprint](./docs/monographs/08-system-architecture.md)
 
 ## What the Swarm Builds & Verifies
 
