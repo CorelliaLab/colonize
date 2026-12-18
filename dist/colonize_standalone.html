@@ -1,0 +1,4073 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colonize — Autonomous Stigmergic Lunar Base Swarm</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%230ea5e9'/></svg>" />
+  <meta name="description" content="Autonomous stigmergic swarm building a pressurized underground lunar base with airtight modules, electrical grid, sub-floor plumbing, lighting, and air scrubbers." />
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121824;
+      --surface-2: #182132;
+      --border: #253147;
+      --fg: #e6edf7;
+      --muted: #8ea0b8;
+      --accent: #38bdf8;
+      --ok: #10b981;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 348px;
+      height: 100vh;
+      overflow: hidden;
+    }
+    @media (max-width: 960px) {
+      .app { grid-template-columns: 1fr; height: auto; overflow: visible; }
+    }
+    .stage-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      border-right: 1px solid var(--border);
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .title-group h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    .title-group .sub {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    button, select, input[type="number"] {
+      background: var(--surface-2);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover, select:hover { border-color: #465b7f; }
+    button.primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    button.active {
+      background: #1e3a5f;
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+    .viewport-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 360px;
+      background: #0e121a;
+      overflow: hidden;
+    }
+    #viewport3d, #labelOverlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #labelOverlay { pointer-events: none; }
+    .cam-hint {
+      position: absolute;
+      left: 12px;
+      bottom: 10px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      background: rgba(11, 15, 23, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #cbd5e1;
+      font-size: 12px;
+      pointer-events: none;
+    }
+    .bottombar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .bar-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .bar-label {
+      color: var(--muted);
+      font-size: 12px;
+      margin-right: 4px;
+    }
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding: 10px 12px;
+      background: var(--bg);
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      flex-shrink: 0;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .panel-head > span:last-child { white-space: nowrap; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .prog-track {
+      height: 7px;
+      background: var(--surface-2);
+      border-radius: 99px;
+      overflow: hidden;
+      margin: 6px 0 8px;
+    }
+    .prog-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #0ea5e9, #10b981);
+      transition: width 160ms ease;
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(37, 49, 71, 0.55);
+      font-size: 12px;
+    }
+    .check-row:last-child { border-bottom: none; }
+    .check-left { display: flex; align-items: center; gap: 7px; }
+    .dot, .mini-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 99px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .mini-dot { width: 7px; height: 7px; margin-right: 5px; }
+    #roleChart {
+      width: 100%;
+      height: 86px;
+      display: block;
+      border-radius: 5px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .role-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      margin-top: 7px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .role-chip { display: inline-flex; align-items: center; }
+    .role-chip b { color: var(--fg); margin-left: 3px; font-weight: 600; }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px 8px;
+      font-size: 12px;
+    }
+    .kv-grid .k { color: var(--muted); }
+    .room-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 3px 0;
+      font-size: 12px;
+      border-bottom: 1px solid rgba(37, 49, 71, 0.4);
+    }
+    .room-row:last-child { border-bottom: none; }
+    .room-name { display: inline-flex; align-items: center; }
+    .slider-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <main class="stage-col">
+      <header class="topbar">
+        <div class="title-group">
+          <h1>Colonize — Stigmergic Lunar Base Swarm</h1>
+          <div class="sub">Underground pressurized 3D voxel colony · Response-threshold role switching</div>
+        </div>
+        <div class="controls">
+          <button id="btnPlay" class="primary">Pause</button>
+          <button id="btnFast" title="Run forward to completed base">Fast-Forward</button>
+          <select id="selSpeed" aria-label="Simulation speed">
+            <option value="1">1×</option>
+            <option value="3" selected>3×</option>
+            <option value="8">8×</option>
+            <option value="20">20×</option>
+          </select>
+          <label class="slider-inline">
+            Seed
+            <input id="inpSeed" type="number" value="42" min="1" max="99999" style="width:66px" />
+          </label>
+          <button id="btnReset">New Seed</button>
+        </div>
+      </header>
+
+      <div class="viewport-wrap">
+        <canvas id="viewport3d"></canvas>
+        <canvas id="labelOverlay"></canvas>
+        <div class="cam-hint">Drag: Orbit · Shift+Drag / Right-Drag: Pan · Scroll: Zoom</div>
+      </div>
+
+      <div class="bottombar">
+        <div class="bar-group">
+          <span class="bar-label">Overlay</span>
+          <button data-overlay="none" class="active">Standard</button>
+          <button data-overlay="power">Power Grid</button>
+          <button data-overlay="plumbing">Plumbing</button>
+          <button data-overlay="air">Air / O2</button>
+          <button data-overlay="pheromone">Pheromones</button>
+          <button data-overlay="light">3D Light</button>
+        </div>
+        <div class="bar-group">
+          <span class="bar-label">View</span>
+          <select id="selCutaway" aria-label="Cutaway mode">
+            <option value="architectural" selected>Architectural Cutaway</option>
+            <option value="slice">Horizontal Y-Slice</option>
+            <option value="buried">Full Buried Surface</option>
+          </select>
+          <label id="sliceWrap" class="slider-inline" style="display:none">
+            <input id="rngSlice" type="range" min="2" max="14" value="4" />
+            <span id="lblSlice" class="mono">Y=4</span>
+          </label>
+          <button data-cam="cutaway" class="active">Iso</button>
+          <button data-cam="top">Plan</button>
+          <button data-cam="surface">Surface</button>
+          <button data-cam="mechanics">Power Bay</button>
+          <button data-cam="habitat">Habitat</button>
+          <label class="slider-inline" style="margin-left:4px">
+            <input id="chkLabels" type="checkbox" checked /> Labels
+          </label>
+        </div>
+      </div>
+    </main>
+
+    <aside class="sidebar">
+      <section class="panel">
+        <div class="panel-head">
+          <span>Mission Verification</span>
+          <span id="missionStatus" class="mono">BUILDING</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12px">
+          <span id="statProg" class="mono">0%</span>
+          <span id="statTick" class="mono" style="color:var(--muted)">T+0</span>
+        </div>
+        <div class="prog-track"><div id="progBarFill" class="prog-fill"></div></div>
+        <div id="chkAir" class="check-row"><span class="check-left"><span class="dot"></span>Airtight Hull</span><span class="val mono">-</span></div>
+        <div id="chkIso" class="check-row"><span class="check-left"><span class="dot"></span>Module Isolation</span><span class="val mono">-</span></div>
+        <div id="chkO2" class="check-row"><span class="check-left"><span class="dot"></span>Air Scrubbers &amp; O2</span><span class="val mono">-</span></div>
+        <div id="chkPower" class="check-row"><span class="check-left"><span class="dot"></span>Electrical Grid</span><span class="val mono">-</span></div>
+        <div id="chkPlumb" class="check-row"><span class="check-left"><span class="dot"></span>Waste &amp; Plumbing</span><span class="val mono">-</span></div>
+        <div id="chkLight" class="check-row"><span class="check-left"><span class="dot"></span>3D Room Lighting</span><span class="val mono">-</span></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <span>Threshold Role Switching</span>
+          <span id="statSwitches" class="mono">0 switches</span>
+        </div>
+        <canvas id="roleChart"></canvas>
+        <div id="roleLegend" class="role-legend"></div>
+        <div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted)">
+          <span>Swarm Size</span>
+          <label class="slider-inline">
+            <input id="rngAgents" type="range" min="12" max="48" step="4" value="28" />
+            <span id="lblAgents" class="mono">28 bots</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <span>ISRU Materials</span>
+          <span id="depotStatus" class="mono" style="color:var(--accent)">Lander</span>
+        </div>
+        <div class="kv-grid">
+          <span class="k">Sinter Regolith</span><span id="invReg" class="mono">-</span>
+          <span class="k">Ilmenite Metal</span><span id="invMet" class="mono">-</span>
+          <span class="k">Crater Water Ice</span><span id="invIce" class="mono">-</span>
+          <span class="k">Lander Cores</span><span id="invCmp" class="mono">-</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <span>Pressurized Modules</span>
+          <span class="mono">7 zones</span>
+        </div>
+        <div id="roomList"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><span>WarpCraft Export</span><span class="mono">Z-up v1</span></div>
+        <div style="display:flex;gap:6px">
+          <button id="btnExportJson" style="flex:1">Export JSON</button>
+          <button id="btnExportAscii" style="flex:1">Export ASCII</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <script>
+(function(){
+'use strict';
+
+// === src/constants.js ===
+// Canonical 3D voxel block IDs, room identifiers, roles, and material costs.
+// Block IDs are kept compact (uint8) and mapped cleanly to WarpCraft MaterialTables.
+const WORLD_W = 48; // X: 0..47
+const WORLD_H = 18; // Y: 0..17 (vertical; Y=0 bedrock, Y=2 subfloor, Y=3..4 base interior, Y=5 ceiling, Y=12+ surface)
+const WORLD_D = 48; // Z: 0..47
+const BLOCK = Object.freeze({
+  AIR: 0,               // Vacuum / unpressurized open space
+  BEDROCK: 1,           // Deep impenetrable lunar basalt
+  REGOLITH: 2,          // Excavatable lunar regolith / soil
+  ORE_VEIN: 3,          // Surface/subsurface ilmenite metallic ore
+  ICE_VEIN: 4,          // Shadowed crater water-ice deposit
+  LANDER: 5,            // Surface lander habitat/cargo module
+  SOLAR: 6,             // Surface solar array panel
+  FLOOR: 7,             // Sintered lunar regolith foundation/floor slab
+  WALL: 8,              // Sintered airtight pressure bulkhead wall / ceiling
+  RAMP: 9,              // Stepped pressurized/lined entry ramp floor
+  AIRLOCK_DOOR: 10,     // Exterior airtight main airlock door
+  BULKHEAD_DOOR: 11,    // Interior isolated module bulkhead door
+  PARTITION: 12,        // Non-structural interior partition wall (e.g. bathroom privacy wall)
+  CONDUIT: 13,          // Ceiling / riser electrical power bus conduit
+  PIPE: 14,             // Sub-floor water / waste disposal plumbing pipe
+  GENERATOR: 15,        // Primary / backup RTG-nuclear power generator
+  WASTE_UNIT: 16,       // Waste disposal & blackwater/greywater recycler
+  SCRUBBER: 17,         // CO2 / O2 atmospheric air scrubber
+  LIGHT: 18,            // Ceiling LED lighting fixture
+  BUNK: 19,             // Habitat living quarters bunk/bed
+  BATH_FIXTURE: 20,     // Habitat bathroom toilet / shower-sink unit
+  KITCHEN_UNIT: 21,     // Kitchen galley / stove / sink unit
+  STORAGE_RACK: 22,     // Storage cargo & ISRU depot rack
+  WORKBENCH: 23,        // Mechanics repair & fabrication bench
+  LAB_BENCH: 24,        // Science lab analysis & cleanroom bench
+});
+const BLOCK_META = Object.freeze({
+  [BLOCK.AIR]:          { name: 'air',          ascii: '.', solid: false, opaque: false, airtight: false, color: [0.00, 0.00, 0.00], emissive: 0.0 },
+  [BLOCK.BEDROCK]:      { name: 'bedrock',      ascii: 'B', solid: true,  opaque: true,  airtight: true,  color: [0.16, 0.17, 0.20], emissive: 0.0 },
+  [BLOCK.REGOLITH]:     { name: 'regolith',     ascii: '#', solid: true,  opaque: true,  airtight: true,  color: [0.43, 0.44, 0.47], emissive: 0.0 },
+  [BLOCK.ORE_VEIN]:     { name: 'ore_vein',     ascii: 'O', solid: true,  opaque: true,  airtight: true,  color: [0.76, 0.50, 0.25], emissive: 0.12 },
+  [BLOCK.ICE_VEIN]:     { name: 'ice_vein',     ascii: 'I', solid: true,  opaque: true,  airtight: true,  color: [0.48, 0.80, 0.94], emissive: 0.18 },
+  [BLOCK.LANDER]:       { name: 'lander',       ascii: 'L', solid: true,  opaque: true,  airtight: true,  color: [0.88, 0.72, 0.28], emissive: 0.15 },
+  [BLOCK.SOLAR]:        { name: 'solar',        ascii: 'S', solid: true,  opaque: true,  airtight: false, color: [0.16, 0.34, 0.68], emissive: 0.20 },
+  [BLOCK.FLOOR]:        { name: 'floor',        ascii: '_', solid: true,  opaque: true,  airtight: true,  color: [0.56, 0.58, 0.62], emissive: 0.0 },
+  [BLOCK.WALL]:         { name: 'wall',         ascii: 'W', solid: true,  opaque: true,  airtight: true,  color: [0.70, 0.73, 0.77], emissive: 0.0 },
+  [BLOCK.RAMP]:         { name: 'ramp',         ascii: 'R', solid: true,  opaque: true,  airtight: true,  color: [0.52, 0.55, 0.60], emissive: 0.0 },
+  [BLOCK.AIRLOCK_DOOR]: { name: 'airlock_door', ascii: 'A', solid: false, opaque: false, airtight: true,  color: [0.95, 0.52, 0.14], emissive: 0.35 },
+  [BLOCK.BULKHEAD_DOOR]:{ name: 'bulkhead_door',ascii: 'D', solid: false, opaque: false, airtight: true,  color: [0.24, 0.66, 0.78], emissive: 0.22 },
+  [BLOCK.PARTITION]:    { name: 'partition',    ascii: 'P', solid: true,  opaque: true,  airtight: false, color: [0.64, 0.69, 0.74], emissive: 0.0 },
+  [BLOCK.CONDUIT]:      { name: 'conduit',      ascii: 'C', solid: true,  opaque: true,  airtight: true,  color: [0.95, 0.78, 0.18], emissive: 0.42 },
+  [BLOCK.PIPE]:         { name: 'pipe',         ascii: 'p', solid: true,  opaque: true,  airtight: true,  color: [0.22, 0.62, 0.96], emissive: 0.30 },
+  [BLOCK.GENERATOR]:    { name: 'generator',    ascii: 'G', solid: true,  opaque: true,  airtight: false, color: [0.98, 0.58, 0.12], emissive: 0.75 },
+  [BLOCK.WASTE_UNIT]:   { name: 'waste_unit',   ascii: 'U', solid: true,  opaque: true,  airtight: false, color: [0.18, 0.72, 0.64], emissive: 0.45 },
+  [BLOCK.SCRUBBER]:     { name: 'scrubber',     ascii: 'X', solid: true,  opaque: true,  airtight: false, color: [0.22, 0.88, 0.58], emissive: 0.62 },
+  [BLOCK.LIGHT]:        { name: 'light',        ascii: '*', solid: true,  opaque: true,  airtight: true,  color: [1.00, 0.96, 0.78], emissive: 0.95 },
+  [BLOCK.BUNK]:         { name: 'bunk',         ascii: 'H', solid: true,  opaque: true,  airtight: false, color: [0.38, 0.58, 0.86], emissive: 0.08 },
+  [BLOCK.BATH_FIXTURE]: { name: 'bath_fixture', ascii: 'T', solid: true,  opaque: true,  airtight: false, color: [0.84, 0.93, 0.98], emissive: 0.16 },
+  [BLOCK.KITCHEN_UNIT]: { name: 'kitchen_unit', ascii: 'K', solid: true,  opaque: true,  airtight: false, color: [0.86, 0.42, 0.34], emissive: 0.12 },
+  [BLOCK.STORAGE_RACK]: { name: 'storage_rack', ascii: 'M', solid: true,  opaque: true,  airtight: false, color: [0.74, 0.62, 0.38], emissive: 0.06 },
+  [BLOCK.WORKBENCH]:    { name: 'workbench',    ascii: 'E', solid: true,  opaque: true,  airtight: false, color: [0.82, 0.48, 0.24], emissive: 0.12 },
+  [BLOCK.LAB_BENCH]:    { name: 'lab_bench',    ascii: 'Q', solid: true,  opaque: true,  airtight: false, color: [0.36, 0.80, 0.74], emissive: 0.24 },
+});
+const ROOM_ID = Object.freeze({
+  NONE: 0,
+  AIRLOCK: 1,
+  LOBBY: 2,
+  HABITAT: 3,
+  BATHROOM: 4,
+  KITCHEN: 5,
+  STORAGE: 6,
+  MECHANICS: 7,
+  SCIENCE_LAB: 8,
+});
+const ROOM_NAMES = Object.freeze({
+  [ROOM_ID.NONE]:        'Exterior / Rock',
+  [ROOM_ID.AIRLOCK]:     'Main Airlock',
+  [ROOM_ID.LOBBY]:       'Central Lobby',
+  [ROOM_ID.HABITAT]:     'Habitat (Living)',
+  [ROOM_ID.BATHROOM]:    'Habitat Bathroom',
+  [ROOM_ID.KITCHEN]:     'Kitchen',
+  [ROOM_ID.STORAGE]:     'Storage',
+  [ROOM_ID.MECHANICS]:   'Mechanics',
+  [ROOM_ID.SCIENCE_LAB]: 'Science Lab',
+});
+const ROLES = Object.freeze([
+  'forage',
+  'excavate',
+  'sinter',
+  'plumb',
+  'wire',
+  'outfit',
+]);
+const ROLE_META = Object.freeze({
+  forage:   { label: 'Forage (ISRU)',   color: '#38bdf8', rgb: [0.22, 0.74, 0.97] },
+  excavate: { label: 'Excavate',        color: '#f59e0b', rgb: [0.96, 0.62, 0.04] },
+  sinter:   { label: 'Sinter Hull',     color: '#fb7185', rgb: [0.98, 0.44, 0.52] },
+  plumb:    { label: 'Plumb & Waste',   color: '#60a5fa', rgb: [0.38, 0.65, 0.98] },
+  wire:     { label: 'Wire & Power',    color: '#facc15', rgb: [0.98, 0.80, 0.08] },
+  outfit:   { label: 'Life Support/Fit',color: '#34d399', rgb: [0.20, 0.83, 0.60] },
+});
+
+// Resource costs per placed block type (consumed from lander + Storage ISRU inventory).
+// Excavation of REGOLITH automatically recycles sintered regolith spoil into inventory!
+const BLOCK_COST = Object.freeze({
+  [BLOCK.FLOOR]:         { regolith: 1, metal: 0, ice: 0, components: 0 },
+  [BLOCK.WALL]:          { regolith: 1, metal: 0, ice: 0, components: 0 },
+  [BLOCK.RAMP]:          { regolith: 1, metal: 0, ice: 0, components: 0 },
+  [BLOCK.PARTITION]:     { regolith: 1, metal: 0, ice: 0, components: 0 },
+  [BLOCK.AIRLOCK_DOOR]:  { regolith: 0, metal: 3, ice: 0, components: 2 },
+  [BLOCK.BULKHEAD_DOOR]: { regolith: 0, metal: 2, ice: 0, components: 1 },
+  [BLOCK.CONDUIT]:       { regolith: 0, metal: 1, ice: 0, components: 0 },
+  [BLOCK.PIPE]:          { regolith: 0, metal: 1, ice: 0.25, components: 0 },
+  [BLOCK.SOLAR]:         { regolith: 0, metal: 2, ice: 0, components: 1 },
+  [BLOCK.GENERATOR]:     { regolith: 0, metal: 4, ice: 0, components: 3 },
+  [BLOCK.WASTE_UNIT]:    { regolith: 0, metal: 3, ice: 2, components: 2 },
+  [BLOCK.SCRUBBER]:      { regolith: 0, metal: 2, ice: 2, components: 1 },
+  [BLOCK.LIGHT]:         { regolith: 0, metal: 1, ice: 0, components: 0 },
+  [BLOCK.BUNK]:          { regolith: 1, metal: 1, ice: 0, components: 0 },
+  [BLOCK.BATH_FIXTURE]:  { regolith: 0, metal: 2, ice: 2, components: 1 },
+  [BLOCK.KITCHEN_UNIT]:  { regolith: 0, metal: 2, ice: 1, components: 1 },
+  [BLOCK.STORAGE_RACK]:  { regolith: 1, metal: 1, ice: 0, components: 0 },
+  [BLOCK.WORKBENCH]:     { regolith: 0, metal: 2, ice: 0, components: 1 },
+  [BLOCK.LAB_BENCH]:     { regolith: 0, metal: 2, ice: 1, components: 1 },
+});
+
+// Power generation (+) and demand (-) in kW for the electrical continuity & budget solver.
+const POWER_RATING_KW = Object.freeze({
+  [BLOCK.GENERATOR]:    25.0, // Dual RTG/micro-reactors in Mechanics = 50 kW steady base load
+  [BLOCK.SOLAR]:         4.0, // Surface solar array panels boost charging/surplus
+  [BLOCK.AIRLOCK_DOOR]: -2.5,
+  [BLOCK.SCRUBBER]:     -3.0,
+  [BLOCK.WASTE_UNIT]:   -4.0,
+  [BLOCK.LIGHT]:        -0.6,
+  [BLOCK.KITCHEN_UNIT]: -1.5,
+  [BLOCK.LAB_BENCH]:    -2.0,
+  [BLOCK.WORKBENCH]:    -1.5,
+});
+function idx3(x, y, z) {
+  return (y * WORLD_D + z) * WORLD_W + x;
+}
+function inBounds(x, y, z) {
+  return x >= 0 && x < WORLD_W && y >= 0 && y < WORLD_H && z >= 0 && z < WORLD_D;
+}
+const DIRS6 = Object.freeze([
+  [1, 0, 0], [-1, 0, 0],
+  [0, 1, 0], [0, -1, 0],
+  [0, 0, 1], [0, 0, -1],
+]);
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function rng() {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+
+// === src/terrain.js ===
+// Procedural lunar terrain generator: cratered mare regolith, subsurface bedrock,
+// landing zone pad, exposed ilmenite metal ore veins, and shadowed crater water-ice pockets.
+const LANDER_POS = Object.freeze({ x: 24, z: 44 });
+const PAD_SURFACE_Y = 10; // Solid ground up to Y=10; walkable surface at Y=11 (5-voxel overburden above base ceiling Y=5)
+function generateLunarTerrain(seed = 42) {
+  const rng = mulberry32(seed);
+  const voxels = new Uint8Array(WORLD_W * WORLD_H * WORLD_D);
+  const surfaceY = new Uint8Array(WORLD_W * WORLD_D);
+
+  // Generate 5–7 craters positioned outside the landing pad so the lander sits on flat mare
+  const craters = [];
+  const numCraters = 6;
+  for (let i = 0; i < numCraters; i++) {
+    let cx, cz, r;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      cx = 5 + rng() * (WORLD_W - 10);
+      cz = 5 + rng() * (WORLD_D - 10);
+      r = 3.5 + rng() * 5.0;
+      const dPad = Math.hypot(cx - LANDER_POS.x, cz - (LANDER_POS.z - 2));
+      if (dPad > r + 5.5) break;
+    }
+    const hasIce = i < 3; // Shadowed craters trap polar water-ice pockets
+    craters.push({ cx, cz, r, depth: 1.5 + rng() * 1.4, rim: 0.7 + rng() * 0.9, hasIce });
+  }
+
+  // Generate ore ridge centers around perimeter for surface/shallow foraging
+  const oreClusters = [];
+  const angles = [0.25, 1.05, 2.05, 2.85, 3.85, 5.25];
+  for (let i = 0; i < angles.length; i++) {
+    const a = angles[i] + (rng() - 0.5) * 0.35;
+    const dist = 16 + rng() * 6;
+    const ox = Math.max(3, Math.min(WORLD_W - 4, Math.round(24 + Math.cos(a) * dist)));
+    const oz = Math.max(3, Math.min(WORLD_D - 5, Math.round(23 + Math.sin(a) * dist)));
+    oreClusters.push({ x: ox, z: oz, r: 2.3 + rng() * 1.5 });
+  }
+
+  // Generate gentle multi-frequency lunar surface topography
+  const p1 = rng() * Math.PI * 2;
+  const p2 = rng() * Math.PI * 2;
+  for (let z = 0; z < WORLD_D; z++) {
+    for (let x = 0; x < WORLD_W; x++) {
+      // Base height around PAD_SURFACE_Y (10)
+      let h = PAD_SURFACE_Y
+        + 0.7 * Math.sin(x * 0.17 + p1) * Math.cos(z * 0.15 + p2)
+        + 0.4 * Math.cos((x + z) * 0.23 + p1 * 1.7);
+
+      // Apply craters (bowl depression + raised rim)
+      for (const c of craters) {
+        const d = Math.hypot(x - c.cx, z - c.cz) / c.r;
+        if (d < 1.0) {
+          h -= c.depth * (1.0 - d * d);
+        } else if (d < 1.45) {
+          const t = (d - 1.0) / 0.45;
+          h += c.rim * Math.sin(t * Math.PI);
+        }
+      }
+
+      // Flatten the landing pad and entry ramp zone smoothly around (24, 34..46) and solar pad (17..21, 38..42)
+      const dxPad = Math.max(0, Math.abs(x - 24) - 6);
+      const dzPad = Math.max(0, Math.abs(z - 40) - 6);
+      const dFlat = Math.hypot(dxPad, dzPad);
+      if (dFlat < 5) {
+        const blend = dFlat / 5;
+        h = PAD_SURFACE_Y * (1 - blend) + h * blend;
+      }
+
+      // Keep at least 3 layers of overburden above the base ceiling (Y=5 -> surfaceY >= 8)
+      const sy = Math.max(8, Math.min(13, Math.round(h)));
+      surfaceY[z * WORLD_W + x] = sy;
+
+      for (let y = 0; y <= sy; y++) {
+        voxels[idx3(x, y, z)] = y === 0 ? BLOCK.BEDROCK : BLOCK.REGOLITH;
+      }
+    }
+  }
+
+  // Deposit Ilmenite Ore Veins on/just below crater rims and surface clusters
+  const oreNodes = [];
+  for (const cl of oreClusters) {
+    for (let dz = -3; dz <= 3; dz++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const x = cl.x + dx;
+        const z = cl.z + dz;
+        if (x < 2 || x >= WORLD_W - 2 || z < 2 || z >= WORLD_D - 2) continue;
+        // Keep landing pad & solar area clean
+        if (x >= 16 && x <= 28 && z >= 34 && z <= 46) continue;
+        const d = Math.hypot(dx, dz);
+        if (d <= cl.r && rng() < 0.72) {
+          const sy = surfaceY[z * WORLD_W + x];
+          voxels[idx3(x, sy, z)] = BLOCK.ORE_VEIN;
+          oreNodes.push({ x, y: sy, z });
+          if (d < cl.r * 0.65 && sy - 1 >= 7) {
+            voxels[idx3(x, sy - 1, z)] = BLOCK.ORE_VEIN;
+            oreNodes.push({ x, y: sy - 1, z });
+          }
+        }
+      }
+    }
+  }
+
+  // Deposit Water-Ice Veins inside shadowed crater bowls (and guarantee minimum count)
+  const iceNodes = [];
+  for (const c of craters) {
+    if (!c.hasIce) continue;
+    const cx = Math.round(c.cx);
+    const cz = Math.round(c.cz);
+    for (let dz = -3; dz <= 3; dz++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const x = cx + dx;
+        const z = cz + dz;
+        if (x < 2 || x >= WORLD_W - 2 || z < 2 || z >= WORLD_D - 2) continue;
+        if (x >= 16 && x <= 28 && z >= 34 && z <= 46) continue;
+        const d = Math.hypot(dx, dz);
+        if (d <= c.r * 0.55 && rng() < 0.75) {
+          const sy = surfaceY[z * WORLD_W + x];
+          voxels[idx3(x, sy, z)] = BLOCK.ICE_VEIN;
+          iceNodes.push({ x, y: sy, z });
+        }
+      }
+    }
+  }
+
+  // Fallback guaranteed ice patch if crater placement yielded too few ice voxels
+  if (iceNodes.length < 18) {
+    const fallbackCenters = [{ x: 10, z: 10 }, { x: 38, z: 10 }];
+    for (const fc of fallbackCenters) {
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (Math.hypot(dx, dz) > 2.2) continue;
+          const x = fc.x + dx;
+          const z = fc.z + dz;
+          const sy = surfaceY[z * WORLD_W + x];
+          if (voxels[idx3(x, sy, z)] === BLOCK.REGOLITH) {
+            voxels[idx3(x, sy, z)] = BLOCK.ICE_VEIN;
+            iceNodes.push({ x, y: sy, z });
+          }
+        }
+      }
+    }
+  }
+
+  // Place the Lunar Lander on the flat pad at (23..25, 11..12, 43..45)
+  for (let z = 43; z <= 45; z++) {
+    for (let x = 23; x <= 25; x++) {
+      voxels[idx3(x, PAD_SURFACE_Y, z)] = BLOCK.FLOOR;
+      voxels[idx3(x, PAD_SURFACE_Y + 1, z)] = BLOCK.LANDER;
+      if (x === 24 && z === 44) {
+        voxels[idx3(x, PAD_SURFACE_Y + 2, z)] = BLOCK.LANDER; // Upper lander beacon tower
+      }
+    }
+  }
+
+  return {
+    voxels,
+    surfaceY,
+    craters,
+    oreNodes,
+    iceNodes,
+    landerDropoff: { x: 24, y: PAD_SURFACE_Y + 1, z: 42 },
+  };
+}
+
+
+// === src/fields.js ===
+// Stigmergic pheromone fields (evaporating surface foraging trails) and
+// 3D morphogen / utility stimulus overlays for visualization and agent sensing.
+class SurfacePheromoneGrid {
+  constructor() {
+    this.w = WORLD_W;
+    this.d = WORLD_D;
+    // Separate evaporating chemical trails for metal ore & water ice (inspired by swarm_intelligence)
+    this.ore = new Float32Array(WORLD_W * WORLD_D);
+    this.ice = new Float32Array(WORLD_W * WORLD_D);
+    this.traffic = new Float32Array(WORLD_W * WORLD_D);
+  }
+
+  idx(x, z) {
+    const cx = Math.max(0, Math.min(this.w - 1, x | 0));
+    const cz = Math.max(0, Math.min(this.d - 1, z | 0));
+    return cz * this.w + cx;
+  }
+
+  deposit(channel, x, z, amount) {
+    const arr = this[channel];
+    if (!arr) return;
+    const i = this.idx(x, z);
+    arr[i] = Math.min(6.0, arr[i] + amount);
+  }
+
+  at(channel, x, z) {
+    const arr = this[channel];
+    if (!arr) return 0;
+    return arr[this.idx(x, z)];
+  }
+
+  // Sense gradient vector [dx, dz] over an 8-direction ring
+  grad(channel, x, z, radius = 2.5) {
+    const arr = this[channel];
+    if (!arr) return [0, 0];
+    let gx = 0;
+    let gz = 0;
+    let sum = 0;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const cx = Math.cos(a);
+      const cz = Math.sin(a);
+      const sx = Math.round(x + cx * radius);
+      const sz = Math.round(z + cz * radius);
+      if (sx < 0 || sx >= this.w || sz < 0 || sz >= this.d) continue;
+      const v = arr[sz * this.w + sx];
+      gx += cx * v;
+      gz += cz * v;
+      sum += v;
+    }
+    if (sum < 0.05) return [0, 0];
+    const m = Math.hypot(gx, gz);
+    return m > 1e-6 ? [gx / m, gz / m] : [0, 0];
+  }
+
+  evaporate(rate = 0.015) {
+    const keep = 1 - rate;
+    const keepTraffic = 1 - rate * 0.6;
+    for (let i = 0; i < this.ore.length; i++) {
+      this.ore[i] *= keep;
+      if (this.ore[i] < 0.005) this.ore[i] = 0;
+      this.ice[i] *= keep;
+      if (this.ice[i] < 0.005) this.ice[i] = 0;
+      this.traffic[i] *= keepTraffic;
+      if (this.traffic[i] < 0.005) this.traffic[i] = 0;
+    }
+  }
+}
+
+
+// === src/grammar.js ===
+// Hybrid Stigmergy Morphogen Grammar:
+// Organizes the underground base into developmentally staged seeds ("waves"):
+//   Wave 0: Entry Ramp (Surface -> Y=3) + Surface Solar Array
+//   Wave 1: Main Airlock -> Central Lobby (activated once ramp reaches airlock threshold)
+//   Wave 2: 5 Isolated Units off Lobby via lateral-inhibition bulkhead portals:
+//           Mechanics (Generators + Waste Recycler), Storage (ISRU Depot),
+//           Habitat + Bathrooms, Kitchen, Science Lab
+//
+// Crucially, agents do NOT execute a global build list in fixed order:
+// Instead, each active morphogen seed marks local target voxel states, and ONLY voxels
+// that satisfy local physical prerequisites (dig frontier exposed to air, walls adjacent
+// to excavated cavities, pipes/conduits extending from active junctions, fixtures inside
+// sealed/floored rooms) emit local work cues for autonomous threshold-switching agents.
+const ROOM_SPECS = Object.freeze([
+  {
+    id: ROOM_ID.AIRLOCK,
+    key: 'airlock',
+    name: 'Main Airlock',
+    wave: 1,
+    x0: 22, x1: 26, z0: 29, z1: 33, // interior x:23..25, z:30..32
+    doorToLobby: { x: 24, z: 29 },
+    outerDoor: { x: 24, z: 33 },
+    needsPlumbing: false,
+  },
+  {
+    id: ROOM_ID.LOBBY,
+    key: 'lobby',
+    name: 'Central Lobby',
+    wave: 2,
+    x0: 19, x1: 29, z0: 17, z1: 29, // interior x:20..28, z:18..28
+    needsPlumbing: false,
+  },
+  {
+    id: ROOM_ID.MECHANICS,
+    key: 'mechanics',
+    name: 'Mechanics',
+    wave: 3,
+    x0: 29, x1: 41, z0: 17, z1: 23, // interior x:30..40, z:18..22
+    doorToLobby: { x: 29, z: 20 },
+    needsPlumbing: true, // Houses the Waste Disposal / Recycler terminus
+  },
+  {
+    id: ROOM_ID.STORAGE,
+    key: 'storage',
+    name: 'Storage',
+    wave: 3,
+    x0: 29, x1: 39, z0: 25, z1: 31, // interior x:30..38, z:26..30
+    doorToLobby: { x: 29, z: 27 },
+    needsPlumbing: false,
+  },
+  {
+    id: ROOM_ID.HABITAT,
+    key: 'habitat',
+    name: 'Habitat + Bathrooms',
+    wave: 3,
+    x0: 5, x1: 19, z0: 17, z1: 23, // interior x:6..18, z:18..22 (bathroom x:6..9, partition x:10, living x:11..18)
+    doorToLobby: { x: 19, z: 20 },
+    bathroomX1: 9,
+    partitionX: 10,
+    needsPlumbing: true,
+  },
+  {
+    id: ROOM_ID.KITCHEN,
+    key: 'kitchen',
+    name: 'Kitchen',
+    wave: 3,
+    x0: 9, x1: 19, z0: 25, z1: 31, // interior x:10..18, z:26..30
+    doorToLobby: { x: 19, z: 27 },
+    needsPlumbing: true,
+  },
+  {
+    id: ROOM_ID.SCIENCE_LAB,
+    key: 'science_lab',
+    name: 'Science Lab',
+    wave: 3,
+    x0: 20, x1: 28, z0: 8, z1: 17, // interior x:21..27, z:9..16
+    doorToLobby: { x: 24, z: 17 },
+    needsPlumbing: true,
+  },
+]);
+
+// Task category enum stored per morphogen target voxel
+const TASK_KIND = Object.freeze({
+  NONE: 0,
+  EXCAVATE: 1, // Must become AIR
+  SINTER: 2,   // FLOOR, WALL, RAMP, PARTITION, AIRLOCK_DOOR, BULKHEAD_DOOR
+  PLUMB: 3,    // Sub-floor PIPE (Y=2)
+  WIRE: 4,     // GENERATOR, SOLAR, CONDUIT, LIGHT
+  OUTFIT: 5,   // SCRUBBER, WASTE_UNIT, BUNK, BATH_FIXTURE, KITCHEN_UNIT, STORAGE_RACK, WORKBENCH, LAB_BENCH
+});
+function taskKindForBlock(blockId) {
+  if (blockId === BLOCK.AIR) return TASK_KIND.EXCAVATE;
+  if (
+    blockId === BLOCK.FLOOR ||
+    blockId === BLOCK.WALL ||
+    blockId === BLOCK.RAMP ||
+    blockId === BLOCK.PARTITION ||
+    blockId === BLOCK.AIRLOCK_DOOR ||
+    blockId === BLOCK.BULKHEAD_DOOR
+  ) {
+    return TASK_KIND.SINTER;
+  }
+  if (blockId === BLOCK.PIPE) return TASK_KIND.PLUMB;
+  if (
+    blockId === BLOCK.CONDUIT ||
+    blockId === BLOCK.GENERATOR ||
+    blockId === BLOCK.SOLAR ||
+    blockId === BLOCK.LIGHT
+  ) {
+    return TASK_KIND.WIRE;
+  }
+  return TASK_KIND.OUTFIT;
+}
+function buildMorphogenPlan() {
+  const N = WORLD_W * WORLD_H * WORLD_D;
+  // targetBlock: 255 = untouched terrain; otherwise desired BLOCK id
+  const targetBlock = new Uint8Array(N).fill(255);
+  // roomMap: ROOM_ID for interior walkable voxels (Y=3..4) and walls
+  const roomMap = new Uint8Array(N).fill(ROOM_ID.NONE);
+  // waveMap: developmental seed ID (0=ramp/solar, 1=airlock, 2=lobby, 3..7=5 isolated rooms)
+  const waveMap = new Uint8Array(N).fill(255);
+  // priority: helps break local ties within the same voxel layer (dig -> floor/pipe -> wall/door -> ceiling/conduit -> fixtures)
+  const phaseOrder = new Uint8Array(N).fill(0);
+
+  const setTarget = (x, y, z, block, wave, order, room = ROOM_ID.NONE) => {
+    const i = idx3(x, y, z);
+    targetBlock[i] = block;
+    waveMap[i] = Math.min(waveMap[i], wave);
+    phaseOrder[i] = order;
+    if (room !== ROOM_ID.NONE) roomMap[i] = room;
+  };
+
+  // --- WAVE 0: Stepped Entry Ramp (z=41 down to z=34) & Surface Solar Array ---
+  // Ramp descends smoothly 1 voxel per Z from y=9 (at z=41) to y=2 (at z=34), 3 voxels wide interior (x=23..25)
+  for (let z = 34; z <= 41; z++) {
+    const floorY = 2 + (z - 34); // z=34 -> 2, z=41 -> 9
+    for (let x = 22; x <= 26; x++) {
+      const isSideWall = x === 22 || x === 26;
+      if (isSideWall) {
+        // Side retaining walls along the ramp
+        for (let y = floorY; y <= Math.min(PAD_SURFACE_Y, floorY + 2); y++) {
+          setTarget(x, y, z, BLOCK.WALL, 0, 2);
+        }
+      } else {
+        // Stepped ramp floor
+        setTarget(x, floorY, z, BLOCK.RAMP, 0, 2);
+        // Clear 3 voxels of headroom above the ramp step so agents walk down smoothly
+        for (let y = floorY + 1; y <= Math.min(PAD_SURFACE_Y + 1, floorY + 3); y++) {
+          setTarget(x, y, z, BLOCK.AIR, 0, 1);
+        }
+      }
+    }
+  }
+
+  // Surface Solar Array beside lander pad (x=18..20, z=40..41, y=11) + conduit link into ramp wall
+  for (let z = 40; z <= 41; z++) {
+    for (let x = 18; x <= 20; x++) {
+      setTarget(x, PAD_SURFACE_Y, z, BLOCK.FLOOR, 0, 2);
+      setTarget(x, PAD_SURFACE_Y + 1, z, BLOCK.SOLAR, 0, 5);
+    }
+  }
+  // Surface-to-underground electrical feeder conduit from Solar (20,11,40) -> (22,10,40) down ramp wall (x=22) -> Airlock ceiling (22,5,33)
+  setTarget(21, PAD_SURFACE_Y + 1, 40, BLOCK.CONDUIT, 0, 5);
+  setTarget(22, PAD_SURFACE_Y + 1, 40, BLOCK.CONDUIT, 0, 5);
+  for (let z = 40; z >= 33; z--) {
+    const cy = Math.max(5, 2 + (z - 34) + 2); // descends cleanly along x=22 ramp wall to y=5 at z=33
+    setTarget(22, cy, z, BLOCK.CONDUIT, 0, 5);
+    if (z < 40) {
+      const prevY = Math.max(5, 2 + (z + 1 - 34) + 2);
+      if (prevY > cy) {
+        setTarget(22, prevY, z, BLOCK.CONDUIT, 0, 5); // 6-connected staircase continuity!
+      }
+    }
+  }
+  // Bridge (22,5,33) -> (24,5,33) across Airlock ceiling
+  setTarget(23, 5, 33, BLOCK.CONDUIT, 1, 5);
+  setTarget(24, 5, 33, BLOCK.CONDUIT, 1, 5);
+
+  // --- ROOM SHELLS (Waves 1, 2, 3..7) ---
+  // Map each room spec to a wave index: airlock=1, lobby=2, mechanics=3, storage=4, habitat=5, kitchen=6, science_lab=7
+  const roomWave = {
+    [ROOM_ID.AIRLOCK]: 1,
+    [ROOM_ID.LOBBY]: 2,
+    [ROOM_ID.MECHANICS]: 3,
+    [ROOM_ID.STORAGE]: 4,
+    [ROOM_ID.HABITAT]: 5,
+    [ROOM_ID.KITCHEN]: 6,
+    [ROOM_ID.SCIENCE_LAB]: 7,
+  };
+
+  for (const room of ROOM_SPECS) {
+    const wv = roomWave[room.id];
+    for (let z = room.z0; z <= room.z1; z++) {
+      for (let x = room.x0; x <= room.x1; x++) {
+        const isBorder = x === room.x0 || x === room.x1 || z === room.z0 || z === room.z1;
+        // Sub-floor foundation at Y=2
+        setTarget(x, 2, z, BLOCK.FLOOR, wv, 2);
+        // Airtight sintered ceiling at Y=5
+        setTarget(x, 5, z, BLOCK.WALL, wv, 3);
+        if (isBorder) {
+          // Airtight perimeter walls at Y=3..4
+          setTarget(x, 3, z, BLOCK.WALL, wv, 3);
+          setTarget(x, 4, z, BLOCK.WALL, wv, 3);
+        } else {
+          // Interior walkable volume at Y=3..4
+          let rId = room.id;
+          if (room.id === ROOM_ID.HABITAT && x <= room.bathroomX1) {
+            rId = ROOM_ID.BATHROOM;
+          }
+          setTarget(x, 3, z, BLOCK.AIR, wv, 1, rId);
+          setTarget(x, 4, z, BLOCK.AIR, wv, 1, rId);
+        }
+      }
+    }
+  }
+
+  // --- ISOLATED BULKHEAD DOORS & MAIN AIRLOCK DOOR (Y=3..4, airtight seals) ---
+  // Outer Main Airlock Door (surface ramp -> Airlock)
+  setTarget(24, 3, 33, BLOCK.AIRLOCK_DOOR, 1, 4, ROOM_ID.AIRLOCK);
+  setTarget(24, 4, 33, BLOCK.AIRLOCK_DOOR, 1, 4, ROOM_ID.AIRLOCK);
+
+  // Inner Airlock -> Lobby Bulkhead Door
+  setTarget(24, 3, 29, BLOCK.BULKHEAD_DOOR, 1, 4, ROOM_ID.AIRLOCK);
+  setTarget(24, 4, 29, BLOCK.BULKHEAD_DOOR, 1, 4, ROOM_ID.AIRLOCK);
+
+  // 5 Isolated Unit Bulkhead Doors (each module connects ONLY to Lobby)
+  const moduleDoors = [
+    { x: 29, z: 20, wave: 3, room: ROOM_ID.MECHANICS },
+    { x: 29, z: 27, wave: 4, room: ROOM_ID.STORAGE },
+    { x: 19, z: 20, wave: 5, room: ROOM_ID.HABITAT },
+    { x: 19, z: 27, wave: 6, room: ROOM_ID.KITCHEN },
+    { x: 24, z: 17, wave: 7, room: ROOM_ID.SCIENCE_LAB },
+  ];
+  for (const d of moduleDoors) {
+    setTarget(d.x, 3, d.z, BLOCK.BULKHEAD_DOOR, d.wave, 4, d.room);
+    setTarget(d.x, 4, d.z, BLOCK.BULKHEAD_DOOR, d.wave, 4, d.room);
+  }
+
+  // Habitat Internal Bathroom Partition Wall (x=10, z=18..22, doorway open at z=20)
+  for (let z = 18; z <= 22; z++) {
+    if (z === 20) continue;
+    setTarget(10, 3, z, BLOCK.PARTITION, 5, 4, ROOM_ID.HABITAT);
+    setTarget(10, 4, z, BLOCK.PARTITION, 5, 4, ROOM_ID.HABITAT);
+  }
+
+  // --- SUB-FLOOR PLUMBING & WASTE DISPOSAL NETWORK (Y=2) ---
+  // Strictly 6-connected sub-floor pipe graph connecting:
+  //   Habitat Bathrooms (6,3,18) & (6,3,21), Kitchen Sink (11,3,26), Science Lab Sink (21,3,13)
+  //   -> Lobby Sub-floor Trunk -> Mechanics Waste Disposal / Recycler (33,3,22)
+  const pipeLine = (x0, z0, x1, z1, wave) => {
+    const dx = Math.sign(x1 - x0);
+    const dz = Math.sign(z1 - z0);
+    let x = x0;
+    let z = z0;
+    while (true) {
+      setTarget(x, 2, z, BLOCK.PIPE, wave, 3);
+      if (x === x1 && z === z1) break;
+      if (x !== x1) x += dx;
+      else if (z !== z1) z += dz;
+    }
+  };
+  // Habitat Bathroom wet wall & main east-west drain (z=21, x=6..33)
+  pipeLine(6, 18, 6, 21, 5);      // Bathroom fixtures vertical drop (6,18..21)
+  pipeLine(6, 21, 19, 21, 5);     // Bathroom -> Habitat door sub-floor
+  pipeLine(19, 21, 29, 21, 2);    // Lobby central sub-floor trunk
+  pipeLine(29, 21, 33, 21, 3);    // Mechanics inlet trunk
+  pipeLine(33, 21, 33, 22, 3);    // Connects directly under WASTE_UNIT at (33,3,22)
+  // Kitchen Sink (11,3,26) -> Lobby sub-floor trunk at (22,2,21)
+  pipeLine(11, 26, 22, 26, 6);
+  pipeLine(22, 26, 22, 21, 2);
+  // Science Lab Sink (21,3,13) -> Lobby sub-floor trunk at (24,2,21)
+  pipeLine(21, 13, 24, 13, 7);
+  pipeLine(24, 13, 24, 21, 7);
+
+  // --- CEILING ELECTRICAL CONDUIT GRID (Y=5) + VERTICAL RISERS (Y=4) ---
+  // Strictly 6-connected power grid from Generators (Mechanics) + Solar (Surface) to EVERY powered fixture
+  const conduitLine = (x0, z0, x1, z1, wave) => {
+    const dx = Math.sign(x1 - x0);
+    const dz = Math.sign(z1 - z0);
+    let x = x0;
+    let z = z0;
+    while (true) {
+      setTarget(x, 5, z, BLOCK.CONDUIT, wave, 5);
+      if (x === x1 && z === z1) break;
+      if (x !== x1) x += dx;
+      else if (z !== z1) z += dz;
+    }
+  };
+
+  // North-South Central Spine: Science Lab (z=9) -> Lobby -> Airlock (z=33)
+  conduitLine(24, 9, 24, 17, 7);
+  conduitLine(24, 17, 24, 29, 2);
+  conduitLine(24, 29, 24, 33, 1);
+
+  // North East-West Trunk (z=20): Habitat Bathroom (x=8) -> Habitat -> Lobby -> Mechanics Generators (x=38)
+  conduitLine(8, 20, 19, 20, 5);
+  conduitLine(19, 20, 29, 20, 2);
+  conduitLine(29, 20, 38, 20, 3);
+
+  // South East-West Trunk (z=28): Kitchen (x=11) -> Lobby -> Storage (x=37)
+  conduitLine(11, 28, 19, 28, 6);
+  conduitLine(19, 28, 29, 28, 2);
+  conduitLine(29, 28, 37, 28, 4);
+
+  // Branch conduits in Y=5 to every room's lights, scrubbers, generators, waste unit, and benches
+  // Airlock scrubber branch
+  conduitLine(23, 31, 24, 31, 1);
+  // Lobby lights & scrubber branches
+  conduitLine(21, 20, 21, 26, 2);
+  conduitLine(27, 20, 27, 26, 2);
+  // Mechanics branches (Generators at (38,19)&(38,21), Waste at (33,22), Scrubber at (30,22), Workbenches at (34,18)&(36,18))
+  conduitLine(38, 19, 38, 21, 3);
+  conduitLine(33, 20, 33, 22, 3);
+  conduitLine(30, 20, 30, 22, 3);
+  conduitLine(34, 18, 34, 20, 3);
+  conduitLine(36, 18, 36, 20, 3);
+  // Storage branches (Scrubber at (37,26))
+  conduitLine(37, 26, 37, 28, 4);
+  // Habitat branches (Scrubber at (18,18))
+  conduitLine(18, 18, 18, 20, 5);
+  // Kitchen branches (Galley at (11,26)&(13,26)&(11,30), Scrubber at (17,30))
+  conduitLine(11, 26, 11, 30, 6);
+  conduitLine(13, 26, 13, 28, 6);
+  conduitLine(17, 28, 17, 30, 6);
+  // Science Lab branches (Benches at (21,10)&(21,13)&(27,10)&(27,13), Lights at (23,11)&(25,11))
+  conduitLine(21, 10, 27, 10, 7);
+  conduitLine(21, 13, 27, 13, 7);
+  conduitLine(23, 11, 25, 11, 7);
+  conduitLine(24, 10, 24, 11, 7);
+
+  // --- CEILING LIGHTS (Y=5, embedded directly in the powered conduit grid!) ---
+  const lights = [
+    { x: 24, z: 31, wave: 1 }, // Main Airlock
+    { x: 21, z: 22, wave: 2 }, // Lobby NW
+    { x: 27, z: 22, wave: 2 }, // Lobby NE
+    { x: 21, z: 26, wave: 2 }, // Lobby SW
+    { x: 27, z: 26, wave: 2 }, // Lobby SE
+    { x: 32, z: 20, wave: 3 }, // Mechanics W
+    { x: 36, z: 20, wave: 3 }, // Mechanics E
+    { x: 32, z: 28, wave: 4 }, // Storage W
+    { x: 36, z: 28, wave: 4 }, // Storage E
+    { x: 8,  z: 20, wave: 5 }, // Habitat Bathroom
+    { x: 13, z: 20, wave: 5 }, // Habitat Living W
+    { x: 16, z: 20, wave: 5 }, // Habitat Living E
+    { x: 12, z: 28, wave: 6 }, // Kitchen W
+    { x: 16, z: 28, wave: 6 }, // Kitchen E
+    { x: 23, z: 11, wave: 7 }, // Science Lab NW
+    { x: 25, z: 11, wave: 7 }, // Science Lab NE
+    { x: 24, z: 15, wave: 7 }, // Science Lab S
+  ];
+  for (const l of lights) {
+    setTarget(l.x, 5, l.z, BLOCK.LIGHT, l.wave, 6);
+  }
+
+  // --- POWERED MACHINES & ROOM FIXTURES (Y=3) + VERTICAL CONDUIT RISERS (Y=4) ---
+  const placePoweredMachine = (x, z, block, wave, room) => {
+    setTarget(x, 3, z, block, wave, 6, room);
+    setTarget(x, 4, z, BLOCK.CONDUIT, wave, 5, room); // Vertical riser connects Y=3 unit directly to Y=5 ceiling bus!
+  };
+
+  // Generators (Dual Redundant RTG/Micro-Reactors in Mechanics)
+  placePoweredMachine(38, 19, BLOCK.GENERATOR, 3, ROOM_ID.MECHANICS);
+  placePoweredMachine(38, 21, BLOCK.GENERATOR, 3, ROOM_ID.MECHANICS);
+
+  // Waste Disposal & Water Recycler (Mechanics, sitting right over (33,2,22) pipe terminus!)
+  placePoweredMachine(33, 22, BLOCK.WASTE_UNIT, 3, ROOM_ID.MECHANICS);
+
+  // Mechanics Workbenches
+  placePoweredMachine(34, 18, BLOCK.WORKBENCH, 3, ROOM_ID.MECHANICS);
+  placePoweredMachine(36, 18, BLOCK.WORKBENCH, 3, ROOM_ID.MECHANICS);
+
+  // Air Scrubbers — ONE IN EVERY PRESSURIZED UNIT + LOBBY + AIRLOCK (7 total)
+  placePoweredMachine(23, 31, BLOCK.SCRUBBER, 1, ROOM_ID.AIRLOCK);
+  placePoweredMachine(21, 24, BLOCK.SCRUBBER, 2, ROOM_ID.LOBBY);
+  placePoweredMachine(30, 22, BLOCK.SCRUBBER, 3, ROOM_ID.MECHANICS);
+  placePoweredMachine(37, 26, BLOCK.SCRUBBER, 4, ROOM_ID.STORAGE);
+  placePoweredMachine(18, 18, BLOCK.SCRUBBER, 5, ROOM_ID.HABITAT);
+  placePoweredMachine(17, 30, BLOCK.SCRUBBER, 6, ROOM_ID.KITCHEN);
+  placePoweredMachine(24, 9,  BLOCK.SCRUBBER, 7, ROOM_ID.SCIENCE_LAB);
+
+  // Habitat Living Quarters Bunks & Bathroom Fixtures (Toilet + Shower/Sink on wet wall)
+  setTarget(12, 3, 18, BLOCK.BUNK, 5, 6, ROOM_ID.HABITAT);
+  setTarget(15, 3, 18, BLOCK.BUNK, 5, 6, ROOM_ID.HABITAT);
+  setTarget(12, 3, 22, BLOCK.BUNK, 5, 6, ROOM_ID.HABITAT);
+  setTarget(15, 3, 22, BLOCK.BUNK, 5, 6, ROOM_ID.HABITAT);
+  // Bathroom wet fixtures directly above Y=2 pipes at (6,2,18) and (6,2,21)
+  setTarget(6, 3, 18, BLOCK.BATH_FIXTURE, 5, 6, ROOM_ID.BATHROOM);
+  setTarget(6, 3, 21, BLOCK.BATH_FIXTURE, 5, 6, ROOM_ID.BATHROOM);
+
+  // Kitchen Galley (Sink at (11,3,26) directly above Y=2 pipe, Stove at (13,3,26), Cold Storage/Prep at (11,3,30))
+  placePoweredMachine(11, 26, BLOCK.KITCHEN_UNIT, 6, ROOM_ID.KITCHEN);
+  placePoweredMachine(13, 26, BLOCK.KITCHEN_UNIT, 6, ROOM_ID.KITCHEN);
+  placePoweredMachine(11, 30, BLOCK.KITCHEN_UNIT, 6, ROOM_ID.KITCHEN);
+
+  // Storage Cargo & ISRU Depot Racks
+  setTarget(32, 3, 26, BLOCK.STORAGE_RACK, 4, 6, ROOM_ID.STORAGE);
+  setTarget(35, 3, 26, BLOCK.STORAGE_RACK, 4, 6, ROOM_ID.STORAGE);
+  setTarget(32, 3, 30, BLOCK.STORAGE_RACK, 4, 6, ROOM_ID.STORAGE);
+  setTarget(35, 3, 30, BLOCK.STORAGE_RACK, 4, 6, ROOM_ID.STORAGE);
+  setTarget(38, 3, 28, BLOCK.STORAGE_RACK, 4, 6, ROOM_ID.STORAGE);
+
+  // Science Lab Benches (Lab Sink at (21,3,13) directly above Y=2 pipe!)
+  placePoweredMachine(21, 10, BLOCK.LAB_BENCH, 7, ROOM_ID.SCIENCE_LAB);
+  placePoweredMachine(21, 13, BLOCK.LAB_BENCH, 7, ROOM_ID.SCIENCE_LAB);
+  placePoweredMachine(27, 10, BLOCK.LAB_BENCH, 7, ROOM_ID.SCIENCE_LAB);
+  placePoweredMachine(27, 13, BLOCK.LAB_BENCH, 7, ROOM_ID.SCIENCE_LAB);
+
+  // Collect flat list of all morphogen target cells for fast frontier evaluation
+  const targets = [];
+  for (let y = 0; y < WORLD_H; y++) {
+    for (let z = 0; z < WORLD_D; z++) {
+      for (let x = 0; x < WORLD_W; x++) {
+        const i = idx3(x, y, z);
+        if (targetBlock[i] !== 255) {
+          targets.push({
+            idx: i,
+            x,
+            y,
+            z,
+            block: targetBlock[i],
+            wave: waveMap[i],
+            order: phaseOrder[i],
+            kind: taskKindForBlock(targetBlock[i]),
+            room: roomMap[i],
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    targetBlock,
+    roomMap,
+    waveMap,
+    phaseOrder,
+    targets,
+    wetFixtures: [
+      { x: 6, y: 3, z: 18, label: 'Habitat Bathroom (North)' },
+      { x: 6, y: 3, z: 21, label: 'Habitat Bathroom (South)' },
+      { x: 11, y: 3, z: 26, label: 'Kitchen Sink' },
+      { x: 21, y: 3, z: 13, label: 'Science Lab Drain' },
+    ],
+    wasteTerminus: { x: 33, y: 3, z: 22 },
+    storageDepot: { x: 31, y: 3, z: 28 },
+    rooms: ROOM_SPECS,
+  };
+}
+
+
+// === src/systems.js ===
+// Real 3D physical verification & simulation solvers:
+//   1. Airtightness, pressurization & bulkhead room-isolation flood-fill
+//   2. 6-connected 3D Electrical Grid & kW power budget solver
+//   3. 6-connected 3D Sub-floor Plumbing & Waste Disposal solver
+//   4. 3D Voxel Light Propagation solver (skylight + powered ceiling lamps)
+
+const N_VOX = WORLD_W * WORLD_H * WORLD_D;
+
+const CONDUCTIVE = new Uint8Array(64);
+[
+  BLOCK.GENERATOR,
+  BLOCK.SOLAR,
+  BLOCK.CONDUIT,
+  BLOCK.LIGHT,
+  BLOCK.SCRUBBER,
+  BLOCK.WASTE_UNIT,
+  BLOCK.AIRLOCK_DOOR,
+  BLOCK.KITCHEN_UNIT,
+  BLOCK.LAB_BENCH,
+  BLOCK.WORKBENCH,
+].forEach((b) => { CONDUCTIVE[b] = 1; });
+
+const POWER_CONSUMERS = new Uint8Array(64);
+[
+  BLOCK.LIGHT,
+  BLOCK.SCRUBBER,
+  BLOCK.WASTE_UNIT,
+  BLOCK.AIRLOCK_DOOR,
+  BLOCK.KITCHEN_UNIT,
+  BLOCK.LAB_BENCH,
+  BLOCK.WORKBENCH,
+].forEach((b) => { POWER_CONSUMERS[b] = 1; });
+
+const PLUMB_NODES = new Uint8Array(64);
+[
+  BLOCK.WASTE_UNIT,
+  BLOCK.PIPE,
+  BLOCK.BATH_FIXTURE,
+  BLOCK.KITCHEN_UNIT,
+  BLOCK.LAB_BENCH,
+].forEach((b) => { PLUMB_NODES[b] = 1; });
+class BaseSystemsState {
+  constructor() {
+    this.vacuumMask = new Uint8Array(N_VOX);
+    this.poweredMask = new Uint8Array(N_VOX);
+    this.plumbedMask = new Uint8Array(N_VOX);
+    this.lightMap = new Uint8Array(N_VOX);
+    this.queue = new Int32Array(N_VOX);
+
+    // Per-room oxygen/pressurization state (0..1)
+    this.roomO2 = new Float32Array(10);
+    this.summary = null;
+  }
+
+  solve(voxels, plan, dtScale = 1) {
+    const elec = this._solveElectrical(voxels);
+    const air = this._solveAirtightness(voxels, plan, elec, dtScale);
+    const plumb = this._solvePlumbing(voxels, plan, elec);
+    const light = this._solveLighting(voxels, plan, elec);
+
+    const allRoomsSealed = air.sealedRooms === air.totalRooms;
+    const allRoomsBreathable = air.breathableRooms === air.totalRooms;
+    const allIsolated = air.isolationPassed;
+    const powerReady = elec.generatorsOnline >= 2 && elec.poweredDevices >= elec.expectedMinDevices && elec.unpoweredDevices === 0 && elec.netKW > 0;
+    const plumbingReady = plumb.wasteUnitOnline && plumb.connectedFixtures === plumb.totalFixtures;
+    const lightingReady = light.litRooms === light.totalRooms;
+
+    this.summary = {
+      electrical: elec,
+      air,
+      plumbing: plumb,
+      lighting: light,
+      ready: {
+        airtight: allRoomsSealed,
+        isolated: allIsolated,
+        breathable: allRoomsBreathable,
+        electrical: powerReady,
+        plumbing: plumbingReady,
+        lighting: lightingReady,
+        allPassed:
+          allRoomsSealed &&
+          allIsolated &&
+          allRoomsBreathable &&
+          powerReady &&
+          plumbingReady &&
+          lightingReady,
+      },
+    };
+    return this.summary;
+  }
+
+  _solveElectrical(voxels) {
+    const { poweredMask, queue } = this;
+    poweredMask.fill(0);
+    let head = 0;
+    let tail = 0;
+
+    let generatorsOnline = 0;
+    let solarOnline = 0;
+    let totalConduits = 0;
+    let poweredConduits = 0;
+    let totalDevices = 0;
+    let poweredDevices = 0;
+    let generationKW = 0;
+    let demandKW = 0;
+
+    // Seed BFS from all placed generators & solar panels
+    for (let i = 0; i < N_VOX; i++) {
+      const b = voxels[i];
+      if (b === BLOCK.GENERATOR) {
+        generatorsOnline++;
+        generationKW += POWER_RATING_KW[BLOCK.GENERATOR];
+        poweredMask[i] = 1;
+        queue[tail++] = i;
+      } else if (b === BLOCK.SOLAR) {
+        solarOnline++;
+        generationKW += POWER_RATING_KW[BLOCK.SOLAR];
+        poweredMask[i] = 1;
+        queue[tail++] = i;
+      }
+    }
+
+    // 6-neighbor BFS through conductive blocks
+    while (head < tail) {
+      const cur = queue[head++];
+      const x = cur % WORLD_W;
+      const rem = (cur - x) / WORLD_W;
+      const z = rem % WORLD_D;
+      const y = (rem - z) / WORLD_D;
+
+      for (let d = 0; d < 6; d++) {
+        const nx = x + DIRS6[d][0];
+        const ny = y + DIRS6[d][1];
+        const nz = z + DIRS6[d][2];
+        if (nx < 0 || nx >= WORLD_W || ny < 0 || ny >= WORLD_H || nz < 0 || nz >= WORLD_D) continue;
+        const ni = idx3(nx, ny, nz);
+        if (poweredMask[ni]) continue;
+        if (CONDUCTIVE[voxels[ni]]) {
+          poweredMask[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+    }
+
+    // Tally placed devices & conduits (note: 2-voxel airlock door counts as 1 logical unit)
+    for (let i = 0; i < N_VOX; i++) {
+      const b = voxels[i];
+      if (b === BLOCK.CONDUIT) {
+        totalConduits++;
+        if (poweredMask[i]) poweredConduits++;
+      } else if (POWER_CONSUMERS[b]) {
+        // Count airlock door only at y=3 to avoid double-counting its 2-block height
+        if (b === BLOCK.AIRLOCK_DOOR) {
+          const y = Math.floor(i / (WORLD_W * WORLD_D));
+          if (y !== 3) continue;
+        }
+        totalDevices++;
+        if (poweredMask[i]) {
+          poweredDevices++;
+          demandKW += Math.abs(POWER_RATING_KW[b] || 0);
+        }
+      }
+    }
+
+    return {
+      generatorsOnline,
+      solarOnline,
+      totalConduits,
+      poweredConduits,
+      totalDevices,
+      poweredDevices,
+      unpoweredDevices: totalDevices - poweredDevices,
+      expectedMinDevices: 26, // 17 lights + 7 scrubbers + 1 waste unit + 1 airlock + powered benches/galley
+      generationKW: Number(generationKW.toFixed(1)),
+      demandKW: Number(demandKW.toFixed(1)),
+      netKW: Number((generationKW - demandKW).toFixed(1)),
+    };
+  }
+
+  _solveAirtightness(voxels, plan, elec, dtScale) {
+    const { vacuumMask, poweredMask, queue, roomO2 } = this;
+    vacuumMask.fill(0);
+    let head = 0;
+    let tail = 0;
+
+    // Seed exterior vacuum across the top sky layer (Y = WORLD_H - 1)
+    const topY = WORLD_H - 1;
+    for (let z = 0; z < WORLD_D; z++) {
+      for (let x = 0; x < WORLD_W; x++) {
+        const i = idx3(x, topY, z);
+        if (!BLOCK_META[voxels[i]].airtight) {
+          vacuumMask[i] = 1;
+          queue[tail++] = i;
+        }
+      }
+    }
+
+    // Flood-fill vacuum through any non-airtight voxel (air, unsealed gaps, non-airtight fixtures)
+    while (head < tail) {
+      const cur = queue[head++];
+      const x = cur % WORLD_W;
+      const rem = (cur - x) / WORLD_W;
+      const z = rem % WORLD_D;
+      const y = (rem - z) / WORLD_D;
+
+      for (let d = 0; d < 6; d++) {
+        const nx = x + DIRS6[d][0];
+        const ny = y + DIRS6[d][1];
+        const nz = z + DIRS6[d][2];
+        if (nx < 0 || nx >= WORLD_W || ny < 0 || ny >= WORLD_H || nz < 0 || nz >= WORLD_D) continue;
+        const ni = idx3(nx, ny, nz);
+        if (vacuumMask[ni]) continue;
+        if (!BLOCK_META[voxels[ni]].airtight) {
+          vacuumMask[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+    }
+
+    // Evaluate each of the 7 pressurized rooms
+    const roomReports = [];
+    let sealedRooms = 0;
+    let breathableRooms = 0;
+
+    for (const room of plan.rooms) {
+      let interiorTotal = 0;
+      let interiorExcavated = 0;
+      let vacuumLeaks = 0;
+      let hullTotal = 0;
+      let hullSintered = 0;
+      let scrubberInstalled = false;
+      let scrubberPowered = false;
+
+      for (let z = room.z0; z <= room.z1; z++) {
+        for (let x = room.x0; x <= room.x1; x++) {
+          const isBorder = x === room.x0 || x === room.x1 || z === room.z0 || z === room.z1;
+          // Check floor (Y=2) and ceiling (Y=5)
+          for (const yShell of [2, 5]) {
+            hullTotal++;
+            const b = voxels[idx3(x, yShell, z)];
+            if (
+              b === BLOCK.FLOOR ||
+              b === BLOCK.WALL ||
+              b === BLOCK.PIPE ||
+              b === BLOCK.CONDUIT ||
+              b === BLOCK.LIGHT
+            ) {
+              hullSintered++;
+            }
+          }
+
+          if (isBorder) {
+            for (const yWall of [3, 4]) {
+              hullTotal++;
+              const b = voxels[idx3(x, yWall, z)];
+              if (
+                b === BLOCK.WALL ||
+                b === BLOCK.AIRLOCK_DOOR ||
+                b === BLOCK.BULKHEAD_DOOR
+              ) {
+                hullSintered++;
+              }
+            }
+          } else {
+            for (const yInt of [3, 4]) {
+              const i = idx3(x, yInt, z);
+              const b = voxels[i];
+              interiorTotal++;
+              if (b !== BLOCK.REGOLITH && b !== BLOCK.BEDROCK && b !== BLOCK.ORE_VEIN && b !== BLOCK.ICE_VEIN) {
+                interiorExcavated++;
+              }
+              if (vacuumMask[i]) vacuumLeaks++;
+              if (b === BLOCK.SCRUBBER) {
+                scrubberInstalled = true;
+                if (poweredMask[i]) scrubberPowered = true;
+              }
+            }
+          }
+        }
+      }
+
+      const sealed = interiorExcavated === interiorTotal && hullSintered === hullTotal && vacuumLeaks === 0;
+      if (sealed) sealedRooms++;
+
+      // Pressurization / O2 ramp: rises when sealed + powered scrubber, drops immediately on vacuum leak!
+      if (sealed && scrubberPowered) {
+        roomO2[room.id] = Math.min(1, roomO2[room.id] + 0.08 * dtScale);
+      } else if (!sealed) {
+        roomO2[room.id] = Math.max(0, roomO2[room.id] - 0.15 * dtScale);
+      } else {
+        roomO2[room.id] = Math.max(0, roomO2[room.id] - 0.01 * dtScale);
+      }
+
+      const breathable = sealed && scrubberPowered && roomO2[room.id] >= 0.95;
+      if (breathable) breathableRooms++;
+
+      roomReports.push({
+        id: room.id,
+        key: room.key,
+        name: room.name,
+        excavatedPct: Math.round((interiorExcavated / Math.max(1, interiorTotal)) * 100),
+        hullPct: Math.round((hullSintered / Math.max(1, hullTotal)) * 100),
+        vacuumLeaks,
+        sealed,
+        scrubberInstalled,
+        scrubberPowered,
+        o2Pct: Math.round(roomO2[room.id] * 100),
+        co2Ppm: sealed && scrubberPowered ? Math.round(410 + (1 - roomO2[room.id]) * 1800) : 0,
+        breathable,
+      });
+    }
+
+    // Isolation check: verify each of the 5 units has a placed BULKHEAD_DOOR to Lobby
+    // and ZERO direct air adjacency to any other non-Lobby room!
+    let isolationPassed = sealedRooms === plan.rooms.length;
+    if (isolationPassed) {
+      const compId = new Int16Array(N_VOX).fill(-1);
+      let nextComp = 0;
+      const roomComp = new Map();
+
+      for (const room of plan.rooms) {
+        const cx = Math.floor((room.x0 + room.x1) / 2);
+        const cz = Math.floor((room.z0 + room.z1) / 2);
+        // Find an interior air voxel inside this room at y=4 (clear of floor fixtures)
+        let seedIdx = -1;
+        for (let z = room.z0 + 1; z < room.z1 && seedIdx === -1; z++) {
+          for (let x = room.x0 + 1; x < room.x1; x++) {
+            const i = idx3(x, 4, z);
+            if (!BLOCK_META[voxels[i]].airtight) {
+              seedIdx = i;
+              break;
+            }
+          }
+        }
+        if (seedIdx === -1) {
+          isolationPassed = false;
+          break;
+        }
+        if (compId[seedIdx] !== -1) {
+          // Two different rooms share an unsealed air compartment!
+          isolationPassed = false;
+          break;
+        }
+        const cid = nextComp++;
+        roomComp.set(room.id, cid);
+        let qh = 0;
+        let qt = 0;
+        compId[seedIdx] = cid;
+        queue[qt++] = seedIdx;
+        while (qh < qt) {
+          const cur = queue[qh++];
+          const x = cur % WORLD_W;
+          const rem = (cur - x) / WORLD_W;
+          const z = rem % WORLD_D;
+          const y = (rem - z) / WORLD_D;
+          for (let d = 0; d < 6; d++) {
+            const nx = x + DIRS6[d][0];
+            const ny = y + DIRS6[d][1];
+            const nz = z + DIRS6[d][2];
+            if (nx < 0 || nx >= WORLD_W || ny < 0 || ny >= WORLD_H || nz < 0 || nz >= WORLD_D) continue;
+            const ni = idx3(nx, ny, nz);
+            if (compId[ni] !== -1) continue;
+            if (!BLOCK_META[voxels[ni]].airtight) {
+              compId[ni] = cid;
+              queue[qt++] = ni;
+            }
+          }
+        }
+      }
+
+      // Also verify every module door is actually BULKHEAD_DOOR (and outer is AIRLOCK_DOOR)
+      if (isolationPassed) {
+        for (const room of plan.rooms) {
+          if (room.doorToLobby) {
+            const d3 = voxels[idx3(room.doorToLobby.x, 3, room.doorToLobby.z)];
+            const d4 = voxels[idx3(room.doorToLobby.x, 4, room.doorToLobby.z)];
+            if (d3 !== BLOCK.BULKHEAD_DOOR || d4 !== BLOCK.BULKHEAD_DOOR) isolationPassed = false;
+          }
+          if (room.outerDoor) {
+            const o3 = voxels[idx3(room.outerDoor.x, 3, room.outerDoor.z)];
+            const o4 = voxels[idx3(room.outerDoor.x, 4, room.outerDoor.z)];
+            if (o3 !== BLOCK.AIRLOCK_DOOR || o4 !== BLOCK.AIRLOCK_DOOR) isolationPassed = false;
+          }
+        }
+      }
+    }
+
+    return {
+      totalRooms: plan.rooms.length,
+      sealedRooms,
+      breathableRooms,
+      isolationPassed,
+      rooms: roomReports,
+    };
+  }
+
+  _solvePlumbing(voxels, plan, elec) {
+    const { plumbedMask, poweredMask, queue } = this;
+    plumbedMask.fill(0);
+    let head = 0;
+    let tail = 0;
+
+    const wt = plan.wasteTerminus;
+    const wtIdx = idx3(wt.x, wt.y, wt.z);
+    const wasteUnitPlaced = voxels[wtIdx] === BLOCK.WASTE_UNIT;
+    const wasteUnitOnline = wasteUnitPlaced && poweredMask[wtIdx] === 1;
+
+    if (wasteUnitPlaced) {
+      plumbedMask[wtIdx] = 1;
+      queue[tail++] = wtIdx;
+    }
+
+    while (head < tail) {
+      const cur = queue[head++];
+      const x = cur % WORLD_W;
+      const rem = (cur - x) / WORLD_W;
+      const z = rem % WORLD_D;
+      const y = (rem - z) / WORLD_D;
+
+      for (let d = 0; d < 6; d++) {
+        const nx = x + DIRS6[d][0];
+        const ny = y + DIRS6[d][1];
+        const nz = z + DIRS6[d][2];
+        if (nx < 0 || nx >= WORLD_W || ny < 0 || ny >= WORLD_H || nz < 0 || nz >= WORLD_D) continue;
+        const ni = idx3(nx, ny, nz);
+        if (plumbedMask[ni]) continue;
+        if (PLUMB_NODES[voxels[ni]]) {
+          plumbedMask[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+    }
+
+    let totalPipes = 0;
+    let connectedPipes = 0;
+    for (let i = 0; i < N_VOX; i++) {
+      if (voxels[i] === BLOCK.PIPE) {
+        totalPipes++;
+        if (plumbedMask[i]) connectedPipes++;
+      }
+    }
+
+    const fixtureStatus = plan.wetFixtures.map((f) => {
+      const fi = idx3(f.x, f.y, f.z);
+      const installed =
+        voxels[fi] === BLOCK.BATH_FIXTURE ||
+        voxels[fi] === BLOCK.KITCHEN_UNIT ||
+        voxels[fi] === BLOCK.LAB_BENCH;
+      const connected = installed && plumbedMask[fi] === 1;
+      return { ...f, installed, connected };
+    });
+
+    const connectedFixtures = fixtureStatus.filter((f) => f.connected).length;
+
+    return {
+      wasteUnitPlaced,
+      wasteUnitOnline,
+      totalPipes,
+      connectedPipes,
+      totalFixtures: fixtureStatus.length,
+      connectedFixtures,
+      fixtures: fixtureStatus,
+    };
+  }
+
+  _solveLighting(voxels, plan) {
+    const { lightMap, poweredMask, queue } = this;
+    lightMap.fill(0);
+    let head = 0;
+    let tail = 0;
+
+    // 1. Direct lunar skylight down open sky columns
+    for (let z = 0; z < WORLD_D; z++) {
+      for (let x = 0; x < WORLD_W; x++) {
+        for (let y = WORLD_H - 1; y >= 0; y--) {
+          const i = idx3(x, y, z);
+          if (BLOCK_META[voxels[i]].opaque) break;
+          lightMap[i] = 15;
+          queue[tail++] = i;
+        }
+      }
+    }
+
+    // 2. Powered ceiling LIGHT blocks emit level 14 directly downward into Y=4 interior
+    let totalLights = 0;
+    let poweredLights = 0;
+    for (let y = 1; y < WORLD_H; y++) {
+      for (let z = 0; z < WORLD_D; z++) {
+        for (let x = 0; x < WORLD_W; x++) {
+          const i = idx3(x, y, z);
+          if (voxels[i] === BLOCK.LIGHT) {
+            totalLights++;
+            if (poweredMask[i]) {
+              poweredLights++;
+              lightMap[i] = 15;
+              const below = idx3(x, y - 1, z);
+              if (!BLOCK_META[voxels[below]].opaque && lightMap[below] < 14) {
+                lightMap[below] = 14;
+                queue[tail++] = below;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. 3D BFS light propagation
+    while (head < tail) {
+      const cur = queue[head++];
+      const lv = lightMap[cur];
+      if (lv <= 1) continue;
+      const x = cur % WORLD_W;
+      const rem = (cur - x) / WORLD_W;
+      const z = rem % WORLD_D;
+      const y = (rem - z) / WORLD_D;
+
+      for (let d = 0; d < 6; d++) {
+        const nx = x + DIRS6[d][0];
+        const ny = y + DIRS6[d][1];
+        const nz = z + DIRS6[d][2];
+        if (nx < 0 || nx >= WORLD_W || ny < 0 || ny >= WORLD_H || nz < 0 || nz >= WORLD_D) continue;
+        const ni = idx3(nx, ny, nz);
+        if (BLOCK_META[voxels[ni]].opaque) continue;
+        const nextLv = lv - 1;
+        if (nextLv > lightMap[ni]) {
+          lightMap[ni] = nextLv;
+          queue[tail++] = ni;
+        }
+      }
+    }
+
+    // Evaluate per-room interior light coverage at Y=3..4
+    let litRooms = 0;
+    const roomLight = [];
+    for (const room of plan.rooms) {
+      let cells = 0;
+      let lit = 0;
+      let avg = 0;
+      for (let z = room.z0 + 1; z < room.z1; z++) {
+        for (let x = room.x0 + 1; x < room.x1; x++) {
+          const i = idx3(x, 4, z);
+          if (voxels[i] === BLOCK.AIR) {
+            cells++;
+            avg += lightMap[i];
+            if (lightMap[i] >= 5) lit++;
+          }
+        }
+      }
+      const pct = cells > 0 ? Math.round((lit / cells) * 100) : 0;
+      const ok = cells > 0 && pct >= 95;
+      if (ok) litRooms++;
+      roomLight.push({
+        id: room.id,
+        name: room.name,
+        litPct: pct,
+        avgLux: cells > 0 ? Number((avg / cells).toFixed(1)) : 0,
+        ok,
+      });
+    }
+
+    return {
+      totalLights,
+      poweredLights,
+      totalRooms: plan.rooms.length,
+      litRooms,
+      rooms: roomLight,
+    };
+  }
+}
+
+
+// === src/swarm.js ===
+// Autonomous Homogeneous Swarm Agents:
+//   - Bonabeau response-threshold behavior switching: P_k = s_k^n / (s_k^n + theta_k^n)
+//   - Task reinforcement / hysteresis (emergent temporary specialists without central scheduling)
+//   - Local 3D stigmergic frontier discovery & physical reachability checks
+//   - Surface ISRU foraging with evaporating ore/ice pheromone trails
+//   - 3D ramp/doorway waypoint navigation between lunar surface and underground modules
+
+
+
+// Room doorway anchor points for clean 3D waypoint routing through the ramp, airlock & lobby
+const WAYPOINTS = {
+  RAMP_TOP: { x: 24.5, y: PAD_SURFACE_Y + 1, z: 42.0 },
+  RAMP_MID: { x: 24.5, y: 7.0, z: 38.0 },
+  RAMP_BOT: { x: 24.5, y: 3.0, z: 34.0 },
+  AIRLOCK:  { x: 24.5, y: 3.0, z: 31.0 },
+  LOBBY:    { x: 24.5, y: 3.0, z: 23.5 },
+};
+
+const ROOM_DOORS = {
+  [ROOM_ID.MECHANICS]:   { x: 29.5, y: 3.0, z: 20.5 },
+  [ROOM_ID.STORAGE]:     { x: 29.5, y: 3.0, z: 27.5 },
+  [ROOM_ID.HABITAT]:     { x: 19.0, y: 3.0, z: 20.5 },
+  [ROOM_ID.BATHROOM]:    { x: 10.5, y: 3.0, z: 20.5 },
+  [ROOM_ID.KITCHEN]:     { x: 19.0, y: 3.0, z: 27.5 },
+  [ROOM_ID.SCIENCE_LAB]: { x: 24.5, y: 3.0, z: 17.0 },
+};
+function createAgents(count, rng) {
+  const agents = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    const rad = 2.0 + rng() * 2.2;
+    const x = Math.max(18, Math.min(30, 24.5 + Math.cos(a) * rad));
+    const z = Math.max(39, Math.min(43, 42.2 + Math.sin(a) * Math.min(1.5, rad * 0.5)));
+
+    // Homogeneous agents with mild biological threshold variance
+    const theta = {};
+    for (const role of ROLES) {
+      theta[role] = 0.44 + rng() * 0.16;
+    }
+
+    agents.push({
+      id: i,
+      x,
+      y: PAD_SURFACE_Y + 1,
+      z,
+      yaw: rng() * Math.PI * 2,
+      role: i % 3 === 0 ? 'forage' : 'excavate',
+      theta,
+      state: 'idle', // 'idle' | 'move_task' | 'work' | 'forage_search' | 'forage_mine' | 'forage_return'
+      targetTask: null,
+      targetPos: null,
+      waypoints: [],
+      workTimer: 0,
+      carryType: null, // 'metal' | 'ice' | 'regolith' | null
+      carryAmt: 0,
+      forageWant: 'metal',
+      wanderAngle: rng() * Math.PI * 2,
+      wanderTimer: 0,
+      memoryNode: null,
+      tasksDone: 0,
+      roleSwitches: 0,
+    });
+  }
+  return agents;
+}
+function canAfford(inv, blockId) {
+  const c = BLOCK_COST[blockId];
+  if (!c) return true;
+  return (
+    inv.regolith >= c.regolith &&
+    inv.metal >= c.metal &&
+    inv.ice >= c.ice &&
+    inv.components >= c.components
+  );
+}
+function spendCost(inv, blockId) {
+  const c = BLOCK_COST[blockId];
+  if (!c) return;
+  inv.regolith = Math.max(0, inv.regolith - c.regolith);
+  inv.metal = Math.max(0, inv.metal - c.metal);
+  inv.ice = Math.max(0, inv.ice - c.ice);
+  inv.components = Math.max(0, inv.components - c.components);
+}
+
+// Compute which developmental morphogen waves (0..7) are currently unlocked based on local progress
+function computeActiveWaves(sim) {
+  const { voxels, plan } = sim;
+  const waveDone = new Int32Array(8);
+  const waveTotal = new Int32Array(8);
+  const waveExcDone = new Int32Array(8);
+  const waveExcTotal = new Int32Array(8);
+
+  for (let i = 0; i < plan.targets.length; i++) {
+    const t = plan.targets[i];
+    const w = t.wave;
+    if (w >= 8) continue;
+    waveTotal[w]++;
+    const cur = voxels[t.idx];
+    if (cur === t.block) waveDone[w]++;
+    if (t.kind === TASK_KIND.EXCAVATE) {
+      waveExcTotal[w]++;
+      if (cur === BLOCK.AIR) waveExcDone[w]++;
+    }
+  }
+
+  const unlocked = new Uint8Array(8);
+  unlocked[0] = 1; // Wave 0 (Entry Ramp + Surface Solar) active immediately on touchdown
+
+  // Wave 1 (Main Airlock) unlocks once ramp reaches bottom vestibule (z=34..35 open) or >= 65% ramp excavated
+  const rampPct = waveExcTotal[0] > 0 ? waveExcDone[0] / waveExcTotal[0] : 1;
+  const vestibuleOpen = voxels[idx3(24, 3, 34)] === BLOCK.AIR || voxels[idx3(24, 4, 35)] === BLOCK.AIR;
+  if (rampPct >= 0.55 || vestibuleOpen) unlocked[1] = 1;
+
+  // Wave 2 (Central Lobby) unlocks once Airlock is >= 45% excavated
+  const airlockPct = waveExcTotal[1] > 0 ? waveExcDone[1] / waveExcTotal[1] : 1;
+  if (unlocked[1] && airlockPct >= 0.45) unlocked[2] = 1;
+
+  // Waves 3..4 (Mechanics & Storage) unlock once Lobby is >= 35% excavated
+  const lobbyPct = waveExcTotal[2] > 0 ? waveExcDone[2] / waveExcTotal[2] : 1;
+  if (unlocked[2] && lobbyPct >= 0.35) {
+    unlocked[3] = 1; // Mechanics (Power Generators + Waste Recycler)
+    unlocked[4] = 1; // Storage (Underground ISRU Depot)
+  }
+
+  // Waves 5..7 (Habitat+Bathrooms, Kitchen, Science Lab) unlock once Lobby is >= 55% excavated
+  if (unlocked[2] && lobbyPct >= 0.55) {
+    unlocked[5] = 1; // Habitat + Bathrooms
+    unlocked[6] = 1; // Kitchen
+    unlocked[7] = 1; // Science Lab
+  }
+
+  return { unlocked, waveDone, waveTotal };
+}
+
+function hasAdjOpen6(x, y, z, voxels) {
+  for (let d = 0; d < 6; d++) {
+    const nx = x + DIRS6[d][0];
+    const ny = y + DIRS6[d][1];
+    const nz = z + DIRS6[d][2];
+    if (nx < 0 || nx >= WORLD_W || ny < 0 || ny >= WORLD_H || nz < 0 || nz >= WORLD_D) continue;
+    const nb = voxels[idx3(nx, ny, nz)];
+    if (nb === BLOCK.AIR || nb === BLOCK.AIRLOCK_DOOR || nb === BLOCK.BULKHEAD_DOOR) return true;
+  }
+  return false;
+}
+
+function hasAdjOpenOrStructure26(x, y, z, voxels) {
+  for (let dy = -1; dy <= 1; dy++) {
+    const ny = y + dy;
+    if (ny < 0 || ny >= WORLD_H) continue;
+    for (let dz = -1; dz <= 1; dz++) {
+      const nz = z + dz;
+      if (nz < 0 || nz >= WORLD_D) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0 && dz === 0) continue;
+        const nx = x + dx;
+        if (nx < 0 || nx >= WORLD_W) continue;
+        const nb = voxels[idx3(nx, ny, nz)];
+        if (nb === BLOCK.AIR || nb >= BLOCK.FLOOR) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// Interior blocks at Y=3..4 that must have raw regolith excavated to AIR before installation
+function needsInteriorExcavationFirst(t) {
+  if (t.y < 3 || t.y > 4) return false;
+  const b = t.block;
+  return (
+    b === BLOCK.GENERATOR ||
+    b === BLOCK.WASTE_UNIT ||
+    b === BLOCK.SCRUBBER ||
+    b === BLOCK.BUNK ||
+    b === BLOCK.BATH_FIXTURE ||
+    b === BLOCK.KITCHEN_UNIT ||
+    b === BLOCK.STORAGE_RACK ||
+    b === BLOCK.WORKBENCH ||
+    b === BLOCK.LAB_BENCH ||
+    b === BLOCK.PARTITION ||
+    b === BLOCK.AIRLOCK_DOOR ||
+    b === BLOCK.BULKHEAD_DOOR ||
+    b === BLOCK.CONDUIT
+  );
+}
+
+// Local stigmergic reachability check: can a voxel be excavated/built right now given its 3D neighborhood?
+function isTaskLocallyReady(t, voxels) {
+  const { x, y, z, block, kind } = t;
+  const cur = voxels[t.idx];
+  if (cur === block) return false;
+
+  // Surface solar & top ramp conduit are directly exposed on the lunar surface
+  if (y >= PAD_SURFACE_Y) {
+    if (block === BLOCK.SOLAR) {
+      return voxels[idx3(x, y - 1, z)] === BLOCK.FLOOR;
+    }
+    return true;
+  }
+
+  if (kind === TASK_KIND.EXCAVATE) {
+    // Must be on the active 6-neighbor dig frontier (or top-down diagonal on the entry ramp)
+    if (hasAdjOpen6(x, y, z, voxels)) return true;
+    if (z >= 34 && z <= 41 && x >= 23 && x <= 25) {
+      if (y + 1 < WORLD_H && voxels[idx3(x, y + 1, z)] === BLOCK.AIR) return true;
+      if (z + 1 < WORLD_D && y + 1 < WORLD_H && voxels[idx3(x, y + 1, z + 1)] === BLOCK.AIR) return true;
+    }
+    return false;
+  }
+
+  if (kind === TASK_KIND.PLUMB) {
+    // Sub-floor pipes at Y=2 lay once interior space above (or 26-neighbor open space) is excavated
+    return hasAdjOpenOrStructure26(x, y, z, voxels);
+  }
+
+  if (kind === TASK_KIND.SINTER) {
+    if (block === BLOCK.PARTITION) {
+      const below = voxels[idx3(x, y - 1, z)];
+      return cur === BLOCK.AIR && (below === BLOCK.FLOOR || below === BLOCK.PIPE || below === BLOCK.PARTITION);
+    }
+    if (block === BLOCK.AIRLOCK_DOOR || block === BLOCK.BULKHEAD_DOOR) {
+      return cur === BLOCK.AIR;
+    }
+    // Floors (Y=2), perimeter walls (Y=3..4), ceilings (Y=5), ramp walls: reachable from any adjacent open 26-neighbor
+    return hasAdjOpenOrStructure26(x, y, z, voxels);
+  }
+
+  if (kind === TASK_KIND.WIRE) {
+    if (block === BLOCK.GENERATOR) {
+      const below = voxels[idx3(x, y - 1, z)];
+      return cur === BLOCK.AIR && (below === BLOCK.FLOOR || below === BLOCK.PIPE);
+    }
+    if (block === BLOCK.LIGHT) {
+      return hasAdjOpenOrStructure26(x, y, z, voxels);
+    }
+    if (block === BLOCK.CONDUIT) {
+      if (y === 4 && z < 33) {
+        // Vertical riser at Y=4 inside rooms: install once cell is excavated and Y=3 machine below is placed
+        const below = voxels[idx3(x, 3, z)];
+        return cur === BLOCK.AIR && below !== BLOCK.REGOLITH && below !== BLOCK.AIR;
+      }
+      return hasAdjOpenOrStructure26(x, y, z, voxels);
+    }
+    return hasAdjOpenOrStructure26(x, y, z, voxels);
+  }
+
+  // OUTFIT (Scrubbers, Waste Unit, Bunks, Bathroom, Kitchen, Storage Racks, Workbenches, Lab Benches)
+  const below = voxels[idx3(x, y - 1, z)];
+  const floorReady = below === BLOCK.FLOOR || below === BLOCK.PIPE;
+  return cur === BLOCK.AIR && floorReady;
+}
+
+// Build current stigmergic task frontiers and compute colony-wide stimuli s_k in [0, 1]
+function computeFrontiersAndStimuli(sim) {
+  const { voxels, plan, inventory, claimedTasks } = sim;
+  const { unlocked, waveDone, waveTotal } = computeActiveWaves(sim);
+
+  const queues = {
+    excavate: [],
+    sinter: [],
+    plumb: [],
+    wire: [],
+    outfit: [],
+  };
+
+  // Compute remaining material demand across the entire unfinished base
+  let needRegolith = 0;
+  let needMetal = 0;
+  let needIce = 0;
+  let totalDone = 0;
+
+  for (let i = 0; i < plan.targets.length; i++) {
+    const t = plan.targets[i];
+    const cur = voxels[t.idx];
+    if (cur === t.block) {
+      totalDone++;
+      continue;
+    }
+    const cost = BLOCK_COST[t.block];
+    if (cost) {
+      needRegolith += cost.regolith;
+      needMetal += cost.metal;
+      needIce += cost.ice;
+    }
+    if (!unlocked[t.wave]) continue;
+    if (claimedTasks.has(t.idx)) continue;
+
+    // Two-stage interior dig-then-install: raw rock in a future fixture/door/riser spot must be excavated first!
+    if (
+      needsInteriorExcavationFirst(t) &&
+      (cur === BLOCK.REGOLITH || cur === BLOCK.ORE_VEIN || cur === BLOCK.ICE_VEIN)
+    ) {
+      if (hasAdjOpen6(t.x, t.y, t.z, voxels)) {
+        queues.excavate.push({
+          ...t,
+          block: BLOCK.AIR,
+          kind: TASK_KIND.EXCAVATE,
+          order: 1,
+        });
+      }
+      continue;
+    }
+
+    if (!isTaskLocallyReady(t, voxels)) continue;
+
+    if (t.kind === TASK_KIND.EXCAVATE) queues.excavate.push(t);
+    else if (t.kind === TASK_KIND.SINTER) queues.sinter.push(t);
+    else if (t.kind === TASK_KIND.PLUMB) queues.plumb.push(t);
+    else if (t.kind === TASK_KIND.WIRE) queues.wire.push(t);
+    else if (t.kind === TASK_KIND.OUTFIT) queues.outfit.push(t);
+  }
+
+  // Count how many frontier tasks are actually affordable right now
+  const affSinter = queues.sinter.filter((t) => canAfford(inventory, t.block)).length;
+  const affPlumb = queues.plumb.filter((t) => canAfford(inventory, t.block)).length;
+  const affWire = queues.wire.filter((t) => canAfford(inventory, t.block)).length;
+  const affOutfit = queues.outfit.filter((t) => canAfford(inventory, t.block)).length;
+
+  // Resource scarcity drives FORAGE stimulus (just like swarm_intelligence's hive store!)
+  const metalDeficit = Math.max(0, Math.min(needMetal, 65) - inventory.metal) / 65;
+  const iceDeficit = Math.max(0, Math.min(needIce, 24) - inventory.ice) / 24;
+  const regDeficit = Math.max(0, Math.min(needRegolith, 35) - inventory.regolith) / 35;
+
+  let forageStim = Math.min(1, Math.max(metalDeficit * 1.15, iceDeficit * 1.15, regDeficit * 0.9));
+  if (needMetal <= inventory.metal && needIce <= inventory.ice && needRegolith <= inventory.regolith) {
+    forageStim = 0; // All needed planetary resources are already stockpiled!
+  }
+
+  // Check if any surface veins remain for the needed resource
+  const hasOre = sim.veinCharges.ore > 0;
+  const hasIce = sim.veinCharges.ice > 0;
+  if (!hasOre && !hasIce && regDeficit <= 0) forageStim = 0;
+
+  const stimuli = {
+    forage: forageStim,
+    excavate: Math.min(1, queues.excavate.length / 18),
+    sinter: Math.min(1, affSinter / 20),
+    plumb: Math.min(1, affPlumb / 8),
+    wire: Math.min(1, affWire / 12),
+    outfit: Math.min(1, affOutfit / 6),
+  };
+
+  // Boost critical early ramp/airlock excavation and plumbing/wiring when unblocked
+  if (queues.plumb.length > 0 && affPlumb > 0) stimuli.plumb = Math.max(stimuli.plumb, 0.55);
+  if (queues.outfit.length > 0 && affOutfit > 0) stimuli.outfit = Math.max(stimuli.outfit, 0.65);
+
+  return {
+    queues,
+    stimuli,
+    unlocked,
+    waveDone,
+    waveTotal,
+    totalDone,
+    totalTargets: plan.targets.length,
+    remainingNeed: { regolith: needRegolith, metal: needMetal, ice: needIce },
+  };
+}
+
+// Response-threshold role selection: P_k = s_k^n / (s_k^n + theta_k^n)
+function chooseRoleByThreshold(agent, stimuli, rng) {
+  const n = 2.4;
+  let totalW = 0;
+  const weights = new Float64Array(ROLES.length);
+  for (let i = 0; i < ROLES.length; i++) {
+    const r = ROLES[i];
+    const s = stimuli[r];
+    if (s <= 0.001) continue;
+    const th = agent.theta[r];
+    const sn = Math.pow(s, n);
+    const w = sn / (sn + Math.pow(th, n));
+    weights[i] = w;
+    totalW += w;
+  }
+  if (totalW <= 1e-6) return agent.role;
+  let pick = rng() * totalW;
+  for (let i = 0; i < ROLES.length; i++) {
+    pick -= weights[i];
+    if (pick <= 0) return ROLES[i];
+  }
+  return ROLES[ROLES.length - 1];
+}
+
+function reinforceThreshold(agent, activeRole) {
+  for (const r of ROLES) {
+    if (r === activeRole) {
+      agent.theta[r] = Math.max(0.18, agent.theta[r] - 0.035);
+    } else {
+      // Gentle relaxation back toward baseline 0.52 so specialists can pivot when their phase ends
+      agent.theta[r] += (0.52 - agent.theta[r]) * 0.03;
+    }
+  }
+}
+
+// Compute clean 3D waypoints so agents travel physically via the Entry Ramp & Lobby Doors
+function buildWaypoints(from, to, surfaceY) {
+  const pts = [];
+  const fromSurface = from.y >= 8.5;
+  const toSurface = to.y >= 8.5;
+
+  if (fromSurface && toSurface) {
+    pts.push({ x: to.x, y: surfaceY[Math.min(WORLD_D - 1, Math.max(0, to.z | 0)) * WORLD_W + Math.min(WORLD_W - 1, Math.max(0, to.x | 0))] + 1, z: to.z });
+    return pts;
+  }
+
+  if (fromSurface && !toSurface) {
+    pts.push(WAYPOINTS.RAMP_TOP, WAYPOINTS.RAMP_MID, WAYPOINTS.RAMP_BOT);
+    if (to.z < 31) pts.push(WAYPOINTS.AIRLOCK);
+    if (to.z < 29) pts.push(WAYPOINTS.LOBBY);
+  } else if (!fromSurface && toSurface) {
+    if (from.z < 29) pts.push(WAYPOINTS.LOBBY);
+    if (from.z < 32) pts.push(WAYPOINTS.AIRLOCK);
+    pts.push(WAYPOINTS.RAMP_BOT, WAYPOINTS.RAMP_MID, WAYPOINTS.RAMP_TOP);
+  } else {
+    // Both underground: if crossing between distinct rooms, pass through Lobby center
+    const sameZone = Math.hypot(from.x - to.x, from.z - to.z) < 7;
+    if (!sameZone) {
+      // Route out of current wing door if far left/right/north
+      if (from.x < 19 && from.z <= 23) pts.push(ROOM_DOORS[ROOM_ID.HABITAT]);
+      else if (from.x < 19 && from.z >= 25) pts.push(ROOM_DOORS[ROOM_ID.KITCHEN]);
+      else if (from.x > 29 && from.z <= 23) pts.push(ROOM_DOORS[ROOM_ID.MECHANICS]);
+      else if (from.x > 29 && from.z >= 25) pts.push(ROOM_DOORS[ROOM_ID.STORAGE]);
+      else if (from.z < 17) pts.push(ROOM_DOORS[ROOM_ID.SCIENCE_LAB]);
+
+      pts.push(WAYPOINTS.LOBBY);
+
+      if (to.x < 19 && to.z <= 23) pts.push(ROOM_DOORS[ROOM_ID.HABITAT]);
+      else if (to.x < 19 && to.z >= 25) pts.push(ROOM_DOORS[ROOM_ID.KITCHEN]);
+      else if (to.x > 29 && to.z <= 23) pts.push(ROOM_DOORS[ROOM_ID.MECHANICS]);
+      else if (to.x > 29 && to.z >= 25) pts.push(ROOM_DOORS[ROOM_ID.STORAGE]);
+      else if (to.z < 17) pts.push(ROOM_DOORS[ROOM_ID.SCIENCE_LAB]);
+    }
+  }
+
+  // Clamp underground agent standing Y to walkable floor height (3..4) unless on ramp/surface
+  let ty = to.y;
+  if (!toSurface && to.z < 34) {
+    ty = 3.0;
+  } else if (to.z >= 34 && to.z <= 41 && to.x >= 22 && to.x <= 26) {
+    ty = Math.min(PAD_SURFACE_Y + 1, 3 + (to.z - 34));
+  } else if (toSurface) {
+    const sx = Math.min(WORLD_W - 1, Math.max(0, to.x | 0));
+    const sz = Math.min(WORLD_D - 1, Math.max(0, to.z | 0));
+    ty = surfaceY[sz * WORLD_W + sx] + 1;
+  }
+
+  pts.push({ x: to.x + 0.5, y: ty, z: to.z + 0.5 });
+  return pts;
+}
+
+function moveAlongWaypoints(agent, speed, surfaceY) {
+  if (!agent.waypoints || agent.waypoints.length === 0) return true;
+  const wp = agent.waypoints[0];
+  const dx = wp.x - agent.x;
+  const dy = wp.y - agent.y;
+  const dz = wp.z - agent.z;
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist <= speed) {
+    agent.x = wp.x;
+    agent.y = wp.y;
+    agent.z = wp.z;
+    agent.waypoints.shift();
+    return agent.waypoints.length === 0;
+  }
+  const s = speed / dist;
+  agent.x += dx * s;
+  agent.y += dy * s;
+  agent.z += dz * s;
+  // Snap surface walking smoothly onto lunar terrain height only when cruising across the surface
+  if (wp.y >= PAD_SURFACE_Y + 0.5 && agent.y >= PAD_SURFACE_Y && !(agent.z >= 33.5 && agent.z <= 42.0 && agent.x >= 21.0 && agent.x <= 27.5)) {
+    const sx = Math.min(WORLD_W - 1, Math.max(0, agent.x | 0));
+    const sz = Math.min(WORLD_D - 1, Math.max(0, agent.z | 0));
+    agent.y = surfaceY[sz * WORLD_W + sx] + 1;
+  }
+  if (Math.hypot(dx, dz) > 0.01) {
+    agent.yaw = Math.atan2(dx, dz);
+  }
+  return false;
+}
+
+// Find nearest harvestable surface vein within vision radius (or best known global scent if exploring)
+function senseNearbyVein(sim, agent, wantType, radius) {
+  const { voxels, surfaceY } = sim;
+  const targetBlock =
+    wantType === 'metal' ? BLOCK.ORE_VEIN :
+    wantType === 'ice' ? BLOCK.ICE_VEIN :
+    BLOCK.REGOLITH;
+
+  const ax = agent.x | 0;
+  const az = agent.z | 0;
+  let best = null;
+  let bestD = Infinity;
+
+  const x0 = Math.max(2, ax - radius);
+  const x1 = Math.min(WORLD_W - 3, ax + radius);
+  const z0 = Math.max(2, az - radius);
+  const z1 = Math.min(WORLD_D - 3, az + radius);
+
+  for (let z = z0; z <= z1; z++) {
+    for (let x = x0; x <= x1; x++) {
+      // Never mine inside the base landing pad/ramp footprint
+      if (x >= 16 && x <= 28 && z >= 34 && z <= 46) continue;
+      const sy = surfaceY[z * WORLD_W + x];
+      const b = voxels[idx3(x, sy, z)];
+      if (b === targetBlock) {
+        const d = Math.hypot(x + 0.5 - agent.x, z + 0.5 - agent.z);
+        if (d < bestD) {
+          bestD = d;
+          best = { x, y: sy, z };
+        }
+      } else if (targetBlock !== BLOCK.REGOLITH && sy > 7 && voxels[idx3(x, sy - 1, z)] === targetBlock && voxels[idx3(x, sy, z)] === BLOCK.AIR) {
+        const d = Math.hypot(x + 0.5 - agent.x, z + 0.5 - agent.z);
+        if (d < bestD) {
+          bestD = d;
+          best = { x, y: sy - 1, z };
+        }
+      }
+    }
+  }
+  return best;
+}
+function stepSwarm(sim, frontier) {
+  const { agents, voxels, surfaceY, pheromones, inventory, claimedTasks, rng, plan } = sim;
+  const { queues, stimuli, remainingNeed } = frontier;
+  const SPEED = 0.62;
+
+  for (let i = 0; i < agents.length; i++) {
+    const a = agents[i];
+
+    // Deposit light traffic pheromone on surface
+    if (a.y >= 8.5) {
+      pheromones.deposit('traffic', a.x, a.z, 0.08);
+    }
+
+    // 1. IDLE -> choose role dynamically via Bonabeau response thresholds
+    if (a.state === 'idle') {
+      const nextRole = chooseRoleByThreshold(a, stimuli, rng);
+      if (nextRole !== a.role) {
+        a.role = nextRole;
+        a.roleSwitches++;
+      }
+
+      if (a.role === 'forage') {
+        // Decide which planetary resource is most urgently needed
+        const needM = Math.max(0, remainingNeed.metal - inventory.metal);
+        const needI = Math.max(0, remainingNeed.ice - inventory.ice);
+        const needR = Math.max(0, remainingNeed.regolith - inventory.regolith);
+        if (needI > 0 && sim.veinCharges.ice > 0 && (needI / 24 >= needM / 65 || needM <= 0)) {
+          a.forageWant = 'ice';
+        } else if (needM > 0 && sim.veinCharges.ore > 0) {
+          a.forageWant = 'metal';
+        } else if (needR > 0) {
+          a.forageWant = 'regolith';
+        } else {
+          // Nothing left to forage — re-roll construction role immediately
+          a.role = 'excavate';
+          continue;
+        }
+        // If underground, route up to surface ramp top first!
+        if (a.y < 8.5) {
+          a.waypoints = buildWaypoints(a, { x: 24, y: PAD_SURFACE_Y + 1, z: 42 }, surfaceY);
+        } else {
+          a.waypoints = [];
+        }
+        a.state = 'forage_search';
+        a.wanderAngle = rng() * Math.PI * 2;
+        a.wanderTimer = 0;
+        continue;
+      }
+
+      // Construction roles: pick closest affordable frontier task in agent's role queue
+      let q = queues[a.role];
+      let bestIdx = -1;
+      let bestScore = Infinity;
+
+      if (q && q.length > 0) {
+        // Sample up to 36 candidates for fast O(1) local proximity selection
+        const stride = Math.max(1, Math.floor(q.length / 36));
+        for (let k = 0; k < q.length; k += stride) {
+          const t = q[k];
+          if (claimedTasks.has(t.idx)) continue;
+          if (t.kind !== TASK_KIND.EXCAVATE && !canAfford(inventory, t.block)) continue;
+          const d = Math.hypot(t.x - a.x, (t.y - a.y) * 1.5, t.z - a.z);
+          // Slight wave & order preference keeps growth visually cohesive and prevents orphan delays
+          const score = d + t.wave * 3.5 + t.order * 1.2;
+          if (score < bestScore) {
+            bestScore = score;
+            bestIdx = k;
+          }
+        }
+      }
+
+      if (bestIdx !== -1) {
+        const task = q[bestIdx];
+        claimedTasks.add(task.idx);
+        a.targetTask = task;
+        a.waypoints = buildWaypoints(a, task, surfaceY);
+        a.state = 'move_task';
+      } else {
+        // Fallback: if chosen role had no affordable task right now, try any other active construction role or forage
+        let reassigned = false;
+        for (const altRole of ROLES) {
+          if (altRole === a.role || stimuli[altRole] <= 0.01) continue;
+          if (altRole === 'forage') {
+            a.role = 'forage';
+            a.roleSwitches++;
+            reassigned = true;
+            break;
+          }
+          const aq = queues[altRole];
+          if (aq && aq.length > 0) {
+            const candidate = aq.find((t) => !claimedTasks.has(t.idx) && (t.kind === TASK_KIND.EXCAVATE || canAfford(inventory, t.block)));
+            if (candidate) {
+              a.role = altRole;
+              a.roleSwitches++;
+              claimedTasks.add(candidate.idx);
+              a.targetTask = candidate;
+              a.waypoints = buildWaypoints(a, candidate, surfaceY);
+              a.state = 'move_task';
+              reassigned = true;
+              break;
+            }
+          }
+        }
+        if (!reassigned) {
+          // Idle patrol in Lobby / near Lander once base is nearly done
+          if (!a.waypoints || a.waypoints.length === 0) {
+            const patrolTarget = frontier.totalDone === frontier.totalTargets
+              ? { x: 21 + rng() * 6, y: 3, z: 19 + rng() * 8 }
+              : { x: 22 + rng() * 4, y: PAD_SURFACE_Y + 1, z: 40 + rng() * 3 };
+            a.waypoints = buildWaypoints(a, patrolTarget, surfaceY);
+          }
+          moveAlongWaypoints(a, SPEED * 0.45, surfaceY);
+        }
+      }
+      continue;
+    }
+
+    // 2. FORAGING LOOP (Stigmergic Pheromone Trails + Local Sensing + Vein Mining)
+    if (a.state === 'forage_search') {
+      // First exit underground if still on ramp
+      if (a.waypoints.length > 0) {
+        moveAlongWaypoints(a, SPEED, surfaceY);
+        continue;
+      }
+
+      // Sense nearby exposed vein within local scanner range (radius 9)
+      const seen = senseNearbyVein(sim, a, a.forageWant, 9);
+      if (seen) {
+        a.targetPos = seen;
+        a.memoryNode = { ...seen, type: a.forageWant };
+        a.waypoints = [{ x: seen.x + 0.5, y: seen.y + 1, z: seen.z + 0.5 }];
+        a.state = 'forage_mine';
+        a.workTimer = 4;
+        continue;
+      }
+
+      // Check remembered vein patch (like swarm_intelligence forage.js!)
+      if (a.memoryNode && a.memoryNode.type === a.forageWant) {
+        const dm = Math.hypot(a.memoryNode.x - a.x, a.memoryNode.z - a.z);
+        if (dm < 3.0) {
+          a.memoryNode = null; // Patch depleted
+        } else {
+          const dx = a.memoryNode.x + 0.5 - a.x;
+          const dz = a.memoryNode.z + 0.5 - a.z;
+          const m = Math.hypot(dx, dz) || 1;
+          a.x = Math.max(2, Math.min(WORLD_W - 3, a.x + (dx / m) * SPEED));
+          a.z = Math.max(2, Math.min(WORLD_D - 3, a.z + (dz / m) * SPEED));
+          a.y = surfaceY[(a.z | 0) * WORLD_W + (a.x | 0)] + 1;
+          a.yaw = Math.atan2(dx, dz);
+          continue;
+        }
+      }
+
+      // Follow evaporating pheromone trail gradient if present, else correlated exploration walk
+      const chan = a.forageWant === 'ice' ? 'ice' : 'ore';
+      const [gx, gz] = pheromones.grad(chan, a.x, a.z, 3.0);
+      let vx, vz;
+      if (gx !== 0 || gz !== 0) {
+        vx = gx + (rng() - 0.5) * 0.25;
+        vz = gz + (rng() - 0.5) * 0.25;
+      } else {
+        a.wanderTimer--;
+        if (a.wanderTimer <= 0) {
+          a.wanderAngle += (rng() - 0.5) * 1.4;
+          a.wanderTimer = 8 + Math.floor(rng() * 10);
+        }
+        vx = Math.cos(a.wanderAngle);
+        vz = Math.sin(a.wanderAngle);
+      }
+      const vm = Math.hypot(vx, vz) || 1;
+      let nx = a.x + (vx / vm) * SPEED;
+      let nz = a.z + (vz / vm) * SPEED;
+      if (nx < 2.5 || nx > WORLD_W - 3.5) { a.wanderAngle = Math.PI - a.wanderAngle; nx = Math.max(2.5, Math.min(WORLD_W - 3.5, nx)); }
+      if (nz < 2.5 || nz > WORLD_D - 3.5) { a.wanderAngle = -a.wanderAngle; nz = Math.max(2.5, Math.min(WORLD_D - 3.5, nz)); }
+      a.x = nx;
+      a.z = nz;
+      a.y = surfaceY[(a.z | 0) * WORLD_W + (a.x | 0)] + 1;
+      a.yaw = Math.atan2(vx, vz);
+
+      // Occasionally broaden scan if wandered long without finding sparse ice/ore
+      if (rng() < 0.04) {
+        const wider = senseNearbyVein(sim, a, a.forageWant, 22);
+        if (wider) {
+          a.memoryNode = { ...wider, type: a.forageWant };
+        }
+      }
+      continue;
+    }
+
+    if (a.state === 'forage_mine') {
+      const arrived = moveAlongWaypoints(a, SPEED, surfaceY);
+      if (!arrived) continue;
+      a.workTimer--;
+      if (a.workTimer > 0) continue;
+
+      const tp = a.targetPos;
+      const vi = idx3(tp.x, tp.y, tp.z);
+      const b = voxels[vi];
+      let harvested = false;
+      if (a.forageWant === 'metal' && b === BLOCK.ORE_VEIN) {
+        a.carryType = 'metal';
+        a.carryAmt = 8;
+        sim.depleteVein(vi, 'ore');
+        harvested = true;
+      } else if (a.forageWant === 'ice' && b === BLOCK.ICE_VEIN) {
+        a.carryType = 'ice';
+        a.carryAmt = 5;
+        sim.depleteVein(vi, 'ice');
+        harvested = true;
+      } else if (a.forageWant === 'regolith' && b === BLOCK.REGOLITH) {
+        a.carryType = 'regolith';
+        a.carryAmt = 8;
+        harvested = true;
+      }
+
+      if (harvested) {
+        // Route home to Lander dropoff (or underground Storage Depot once Storage is built!)
+        const drop = sim.storageOnline ? plan.storageDepot : sim.terrain.landerDropoff;
+        a.waypoints = buildWaypoints(a, drop, surfaceY);
+        a.state = 'forage_return';
+        reinforceThreshold(a, 'forage');
+      } else {
+        a.state = 'forage_search';
+        a.memoryNode = null;
+      }
+      continue;
+    }
+
+    if (a.state === 'forage_return') {
+      // Lay rich evaporating pheromone trail back home so teammates find the vein!
+      if (a.y >= 8.5 && (a.carryType === 'metal' || a.carryType === 'ice')) {
+        const chan = a.carryType === 'ice' ? 'ice' : 'ore';
+        pheromones.deposit(chan, a.x, a.z, 1.4);
+      }
+      const arrived = moveAlongWaypoints(a, SPEED, surfaceY);
+      if (!arrived) continue;
+
+      // Deliver foraged material into colony ISRU stock
+      if (a.carryType && a.carryAmt > 0) {
+        inventory[a.carryType] += a.carryAmt;
+        sim.stats.foraged[a.carryType] += a.carryAmt;
+        a.tasksDone++;
+      }
+      a.carryType = null;
+      a.carryAmt = 0;
+      a.state = 'idle';
+      continue;
+    }
+
+    // 3. CONSTRUCTION MOVE & WORK
+    if (a.state === 'move_task') {
+      const t = a.targetTask;
+      if (!t || voxels[t.idx] === t.block) {
+        if (t) claimedTasks.delete(t.idx);
+        a.targetTask = null;
+        a.state = 'idle';
+        continue;
+      }
+      const arrived = moveAlongWaypoints(a, SPEED, surfaceY);
+      if (arrived) {
+        a.state = 'work';
+        a.workTimer = t.kind === TASK_KIND.EXCAVATE ? 2 : 3;
+      }
+      continue;
+    }
+
+    if (a.state === 'work') {
+      const t = a.targetTask;
+      if (!t || voxels[t.idx] === t.block) {
+        if (t) claimedTasks.delete(t.idx);
+        a.targetTask = null;
+        a.state = 'idle';
+        continue;
+      }
+      a.workTimer--;
+      if (a.workTimer > 0) continue;
+
+      // Execute voxel edit!
+      if (t.kind === TASK_KIND.EXCAVATE) {
+        const old = voxels[t.idx];
+        voxels[t.idx] = BLOCK.AIR;
+        sim.voxelsDirty = true;
+        // ISRU Excavation Spoil Recycling: dug regolith feeds sintered brick stockpile!
+        if (old === BLOCK.REGOLITH) {
+          inventory.regolith += 1.65;
+          sim.stats.excavatedRegolith += 1;
+        } else if (old === BLOCK.ORE_VEIN) {
+          inventory.metal += 6;
+          sim.stats.foraged.metal += 6;
+        } else if (old === BLOCK.ICE_VEIN) {
+          inventory.ice += 4;
+          sim.stats.foraged.ice += 4;
+        }
+        sim.stats.blocksExcavated++;
+        a.tasksDone++;
+        reinforceThreshold(a, a.role);
+      } else {
+        if (canAfford(inventory, t.block)) {
+          spendCost(inventory, t.block);
+          voxels[t.idx] = t.block;
+          sim.voxelsDirty = true;
+          sim.stats.blocksBuilt++;
+          a.tasksDone++;
+          reinforceThreshold(a, a.role);
+        }
+      }
+      claimedTasks.delete(t.idx);
+      a.targetTask = null;
+      a.state = 'idle';
+    }
+  }
+}
+
+
+// === src/sim.js ===
+// Top-level MoonbaseSim orchestrating procedural lunar terrain, hybrid stigmergic
+// morphogen grammar, autonomous threshold-switching swarm, evaporating pheromone fields,
+// and real-time 3D physical verification solvers (airtightness, power, plumbing, light).
+class MoonbaseSim {
+  constructor(opts = {}) {
+    this.seed = opts.seed ?? 42;
+    this.numAgents = opts.numAgents ?? 28;
+    this.rng = mulberry32(this.seed * 7919 + 13);
+
+    this.terrain = generateLunarTerrain(this.seed);
+    this.voxels = this.terrain.voxels;
+    this.surfaceY = this.terrain.surfaceY;
+    this.plan = buildMorphogenPlan();
+    this.pheromones = new SurfacePheromoneGrid();
+    this.systems = new BaseSystemsState();
+    this.agents = createAgents(this.numAgents, this.rng);
+
+    // Vein harvest charges: each surface ore/ice voxel supports multiple mining trips before depleting
+    this.veinDurability = new Uint8Array(WORLD_W * WORLD_H * WORLD_D);
+    this.veinCharges = { ore: 0, ice: 0 };
+    for (let i = 0; i < this.voxels.length; i++) {
+      if (this.voxels[i] === BLOCK.ORE_VEIN) {
+        this.veinDurability[i] = 3;
+        this.veinCharges.ore += 3;
+      } else if (this.voxels[i] === BLOCK.ICE_VEIN) {
+        this.veinDurability[i] = 3;
+        this.veinCharges.ice += 3;
+      }
+    }
+
+    // Finite starter supplies carried by the Lunar Lander (intentionally insufficient without ISRU foraging!)
+    this.inventory = {
+      regolith: 30,
+      metal: 45,
+      ice: 12,
+      components: 65, // Pre-packed reactor/scrubber/bulkhead/avionics cores from Earth
+    };
+    this.starterInventory = { ...this.inventory };
+
+    this.claimedTasks = new Set();
+    this.storageOnline = false;
+    this.tick = 0;
+    this.completedTick = null;
+    this.voxelsDirty = true;
+
+    this.stats = {
+      blocksExcavated: 0,
+      blocksBuilt: 0,
+      excavatedRegolith: 0,
+      foraged: { regolith: 0, metal: 0, ice: 0 },
+    };
+
+    // Telemetry history for live role-allocation chart & mission curve
+    this.history = [];
+    this.lastFrontier = computeFrontiersAndStimuli(this);
+    this.systemsSummary = this.systems.solve(this.voxels, this.plan, 0);
+    this.recordTelemetry();
+  }
+
+  depleteVein(voxelIdx, kind) {
+    if (this.veinDurability[voxelIdx] > 1) {
+      this.veinDurability[voxelIdx]--;
+      this.veinCharges[kind] = Math.max(0, this.veinCharges[kind] - 1);
+    } else {
+      this.veinDurability[voxelIdx] = 0;
+      this.veinCharges[kind] = Math.max(0, this.veinCharges[kind] - 1);
+      // Surface vein visibly scars into excavated lunar regolith once depleted
+      this.voxels[voxelIdx] = BLOCK.REGOLITH;
+      this.voxelsDirty = true;
+    }
+  }
+
+  step(steps = 1) {
+    for (let s = 0; s < steps; s++) {
+      this.tick++;
+      const frontier = computeFrontiersAndStimuli(this);
+      this.lastFrontier = frontier;
+
+      stepSwarm(this, frontier);
+      this.pheromones.evaporate(0.014);
+
+      // Check if underground Storage module is operational (>= 2 racks installed)
+      if (!this.storageOnline && this.tick % 10 === 0) {
+        let racks = 0;
+        for (const p of [[32, 3, 26], [35, 3, 26], [32, 3, 30], [35, 3, 30], [38, 3, 28]]) {
+          if (this.voxels[idx3(p[0], p[1], p[2])] === BLOCK.STORAGE_RACK) racks++;
+        }
+        if (racks >= 2) this.storageOnline = true;
+      }
+
+      // Run full 3D physical verification solvers every 6 ticks (or immediately on completion)
+      if (this.tick % 6 === 0 || frontier.totalDone === frontier.totalTargets) {
+        this.systemsSummary = this.systems.solve(this.voxels, this.plan, 1.0);
+        if (this.completedTick === null && this.systemsSummary.ready.allPassed && frontier.totalDone === frontier.totalTargets) {
+          this.completedTick = this.tick;
+        }
+      }
+
+      if (this.tick % 12 === 0) {
+        this.recordTelemetry();
+      }
+    }
+  }
+
+  recordTelemetry() {
+    const roleCounts = {};
+    for (const r of ROLES) roleCounts[r] = 0;
+    let totalSwitches = 0;
+    for (const a of this.agents) {
+      roleCounts[a.role]++;
+      totalSwitches += a.roleSwitches;
+    }
+    const f = this.lastFrontier;
+    const progressPct = f.totalTargets > 0 ? (f.totalDone / f.totalTargets) * 100 : 0;
+    this.history.push({
+      tick: this.tick,
+      progressPct: Number(progressPct.toFixed(1)),
+      roleCounts,
+      totalSwitches,
+      metal: Math.round(this.inventory.metal),
+      ice: Math.round(this.inventory.ice),
+      regolith: Math.round(this.inventory.regolith),
+      sealedRooms: this.systemsSummary ? this.systemsSummary.air.sealedRooms : 0,
+      breathableRooms: this.systemsSummary ? this.systemsSummary.air.breathableRooms : 0,
+      poweredDevices: this.systemsSummary ? this.systemsSummary.electrical.poweredDevices : 0,
+    });
+    if (this.history.length > 360) {
+      // Downsample keeping start & recent granularity bounded
+      this.history = this.history.filter((_, idx) => idx % 2 === 0 || idx === this.history.length - 1);
+    }
+  }
+
+  getProgress() {
+    const f = this.lastFrontier;
+    return {
+      tick: this.tick,
+      completedTick: this.completedTick,
+      done: f.totalDone,
+      total: f.totalTargets,
+      pct: f.totalTargets > 0 ? Number(((f.totalDone / f.totalTargets) * 100).toFixed(1)) : 0,
+      unlockedWaves: Array.from(f.unlocked),
+      stimuli: f.stimuli,
+      inventory: {
+        regolith: Math.round(this.inventory.regolith),
+        metal: Math.round(this.inventory.metal),
+        ice: Math.round(this.inventory.ice),
+        components: Math.round(this.inventory.components),
+      },
+      foraged: { ...this.stats.foraged },
+      storageOnline: this.storageOnline,
+      systems: this.systemsSummary,
+    };
+  }
+}
+
+
+// === src/warpcraft_export.js ===
+// WarpCraft-compatible world exporter:
+// Outputs:
+//   1. JSON snapshot with dense [X, Y, Z] voxel grid (mapped to WarpCraft's Z-up convention),
+//      MaterialTables color/emissive specs, SpawnPose, and RenderActors agent poses.
+//   2. Multi-layer ASCII floorplan slices compatible with warpcraft/engine/ascii_layout.py.
+//   3. Ready-to-run Python loader script targeting Astera-org/warpcraft-engine (warpcraft.api).
+function exportWarpCraftPayload(sim) {
+  // WarpCraft uses [X, Y_horizontal, Z_vertical] (Z-up) for SourceWorld dense voxel grids!
+  // Map our [x, y_up, z_horiz] -> WarpCraft [x, z_horiz, y_up] cleanly.
+  const shape = [WORLD_W, WORLD_D, WORLD_H];
+  const voxelsZUp = new Array(WORLD_W * WORLD_D * WORLD_H);
+  for (let x = 0; x < WORLD_W; x++) {
+    for (let z = 0; z < WORLD_D; z++) {
+      for (let y = 0; y < WORLD_H; y++) {
+        // C-order [x, z, y]
+        voxelsZUp[(x * WORLD_D + z) * WORLD_H + y] = sim.voxels[idx3(x, y, z)];
+      }
+    }
+  }
+
+  const materials = {};
+  for (const [id, meta] of Object.entries(BLOCK_META)) {
+    materials[id] = {
+      id: Number(id),
+      name: meta.name,
+      ascii: meta.ascii,
+      solid: meta.solid,
+      opaque: meta.opaque,
+      airtight: meta.airtight,
+      rgb: meta.color,
+      emissive: meta.emissive,
+    };
+  }
+
+  const actors = sim.agents.map((a) => ({
+    id: a.id,
+    role: a.role,
+    state: a.state,
+    // WarpCraft Z-up global block coordinates [x, y_horiz, z_up]
+    position: [Number(a.x.toFixed(2)), Number(a.z.toFixed(2)), Number(a.y.toFixed(2))],
+    yaw: Number(a.yaw.toFixed(3)),
+  }));
+
+  return {
+    format: 'warpcraft-colonize-v1',
+    coordinate_convention: 'X_east, Y_south, Z_up (WarpCraft SourceWorld compatible)',
+    seed: sim.seed,
+    tick: sim.tick,
+    shape,
+    spawn_pose: {
+      position: [24.5, 23.5, 3.0], // Central Lobby walkable center
+      yaw: 0.0,
+      pitch: 0.0,
+    },
+    cameras: {
+      overview_cutaway: { eye: [24.0, 46.0, 20.0], yaw: 3.14159, pitch: -0.62 },
+      lobby_fpv: { eye: [24.5, 27.5, 4.2], yaw: 3.14159, pitch: -0.08 },
+      mechanics_power: { eye: [31.0, 20.5, 4.2], yaw: 1.5708, pitch: -0.05 },
+    },
+    materials,
+    actors,
+    verification: sim.systemsSummary ? sim.systemsSummary.ready : null,
+    voxels_rle: encodeRLE(voxelsZUp),
+  };
+}
+
+function encodeRLE(arr) {
+  const out = [];
+  if (arr.length === 0) return out;
+  let cur = arr[0];
+  let run = 1;
+  for (let i = 1; i < arr.length; i++) {
+    if (arr[i] === cur) {
+      run++;
+    } else {
+      out.push([cur, run]);
+      cur = arr[i];
+      run = 1;
+    }
+  }
+  out.push([cur, run]);
+  return out;
+}
+function exportAsciiSlices(sim, layers = [2, 3, 5, 10]) {
+  const chunks = [];
+  const layerLabels = {
+    2: 'Y=2 Sub-floor Foundation & Plumbing Pipes (p)',
+    3: 'Y=3 Main Base Floor (Airlock A, Doors D, Generators G, Waste U, Scrubbers X, Bunks H, Bath T, Kitchen K, Storage M, Lab Q)',
+    5: 'Y=5 Ceiling Slab, Electrical Conduits (C) & Ceiling Lights (*)',
+    10: 'Y=10 Lunar Surface Regolith, Craters, Ore (O), Ice (I), Ramp (R), Lander Pad',
+  };
+  for (const y of layers) {
+    chunks.push(`=== ${layerLabels[y] || `Y=${y}`} ===`);
+    for (let z = 0; z < WORLD_D; z++) {
+      let row = '';
+      for (let x = 0; x < WORLD_W; x++) {
+        const b = sim.voxels[idx3(x, y, z)];
+        row += BLOCK_META[b]?.ascii ?? '?';
+      }
+      chunks.push(row);
+    }
+    chunks.push('');
+  }
+  return chunks.join('\n');
+}
+function generateWarpCraftPythonLoader() {
+  return `"""Load an exported colonize moonbase snapshot into Astera-org/warpcraft-engine.
+
+Usage (requires warpcraft >= 0.2.0 and Python >= 3.13):
+    uv run python exports/load_in_warpcraft.py exports/moonbase_warpcraft.json --exec-mode 0
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import numpy as np
+
+
+def decode_rle(rle: list[list[int]], shape: tuple[int, int, int]) -> np.ndarray:
+    flat = np.empty(int(np.prod(shape)), dtype=np.uint8)
+    offset = 0
+    for val, count in rle:
+        flat[offset : offset + count] = val
+        offset += count
+    return flat.reshape(shape)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("snapshot", type=Path)
+    parser.add_argument("--exec-mode", type=int, default=0, help="0=CPU, 1=CUDA")
+    parser.add_argument("--out", type=Path, default=Path("moonbase_warpcraft_fpv.png"))
+    args = parser.parse_args()
+
+    payload = json.loads(args.snapshot.read_text())
+    voxels = decode_rle(payload["voxels_rle"], tuple(payload["shape"]))
+    print(f"Decoded moonbase voxel grid {voxels.shape} (seed={payload['seed']}, tick={payload['tick']})")
+
+    import torch
+    from PIL import Image
+    from warpcraft.api import SourceWorld, SpawnPose, WorldOptions, create_world
+
+    spawn = payload["spawn_pose"]
+    source = SourceWorld(
+        voxels=voxels,
+        spawn_pose=SpawnPose(
+            position=tuple(spawn["position"]),
+            yaw=float(spawn["yaw"]),
+            pitch=float(spawn["pitch"]),
+        ),
+    )
+    world = create_world(
+        source,
+        options=WorldOptions(num_worlds=1, exec_mode=args.exec_mode, render_width=256, render_height=256),
+    )
+    world.render()
+    frame = world.frame.rgba[0].cpu().numpy()
+    Image.fromarray(frame).save(args.out)
+    print(f"Rendered WarpCraft frame -> {args.out}")
+
+
+if __name__ == "__main__":
+    main()
+`;
+}
+
+
+// === site/renderer3d.js ===
+// Zero-dependency WebGL1 3D Voxel Cutaway & Swarm Renderer.
+// Renders:
+//   - Face-culled 3D voxel mesh with per-vertex Ambient Occlusion, directional lunar sunlight,
+//     real 3D voxel lightmap illumination, and glowing emissive utility/fixture blocks
+//   - Architectural Cutaway mode (peels away overburden above the underground base while keeping
+//     the surrounding cratered lunar surface, Lander, Solar Array, Ramp, and Ore/Ice veins visible)
+//   - Live Y-layer slice slider (Y=2 plumbing -> Y=3 rooms -> Y=5 conduits/lights -> Y=14 buried)
+//   - Live overlays: Pheromones, Electrical Circuit, Sub-floor Plumbing, Pressurization/O2, Lighting
+//   - 3D lunar rover swarm bots with role-colored LED halo rings, cargo packs, and work beams
+//   - Projected 2D room callout labels aligned to the WebGL camera
+
+const VERT_SRC = `
+attribute vec3 aPos;
+attribute vec3 aNormal;
+attribute vec3 aColor;
+attribute float aEmit;
+attribute float aAo;
+attribute float aLight;
+
+uniform mat4 uMVP;
+uniform vec3 uSunDir;
+
+varying vec3 vColor;
+varying float vShade;
+varying float vEmit;
+
+void main() {
+  gl_Position = uMVP * vec4(aPos, 1.0);
+  float ndl = max(dot(aNormal, uSunDir), 0.0);
+  // Blend directional lunar sun on surface with indoor voxel lightmap + AO
+  float direct = 0.22 + 0.78 * ndl;
+  float ambient = mix(0.28, 1.0, aLight);
+  vShade = clamp(direct * ambient * aAo, 0.14, 1.25);
+  vColor = aColor;
+  vEmit = aEmit;
+}
+`;
+
+const FRAG_SRC = `
+precision mediump float;
+varying vec3 vColor;
+varying float vShade;
+varying float vEmit;
+
+void main() {
+  vec3 lit = vColor * vShade;
+  vec3 glow = vColor * vEmit * 0.92;
+  vec3 col = clamp(lit + glow, 0.0, 1.0);
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+// 6 cube faces: normal, 4 quad vertices (CCW), and AO neighbor offsets
+const FACES = [
+  // +Y (top)
+  {
+    n: [0, 1, 0],
+    v: [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]],
+    ao: [
+      [[-1, 1, 0], [0, 1, 1], [-1, 1, 1]],
+      [[1, 1, 0], [0, 1, 1], [1, 1, 1]],
+      [[1, 1, 0], [0, 1, -1], [1, 1, -1]],
+      [[-1, 1, 0], [0, 1, -1], [-1, 1, -1]],
+    ],
+  },
+  // -Y (bottom)
+  {
+    n: [0, -1, 0],
+    v: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]],
+    ao: null,
+  },
+  // +X (east)
+  {
+    n: [1, 0, 0],
+    v: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]],
+    ao: [
+      [[1, -1, 0], [1, 0, 1], [1, -1, 1]],
+      [[1, -1, 0], [1, 0, -1], [1, -1, -1]],
+      [[1, 1, 0], [1, 0, -1], [1, 1, -1]],
+      [[1, 1, 0], [1, 0, 1], [1, 1, 1]],
+    ],
+  },
+  // -X (west)
+  {
+    n: [-1, 0, 0],
+    v: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]],
+    ao: [
+      [[-1, -1, 0], [-1, 0, -1], [-1, -1, -1]],
+      [[-1, -1, 0], [-1, 0, 1], [-1, -1, 1]],
+      [[-1, 1, 0], [-1, 0, 1], [-1, 1, 1]],
+      [[-1, 1, 0], [-1, 0, -1], [-1, 1, -1]],
+    ],
+  },
+  // +Z (south)
+  {
+    n: [0, 0, 1],
+    v: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
+    ao: [
+      [[0, -1, 1], [-1, 0, 1], [-1, -1, 1]],
+      [[0, -1, 1], [1, 0, 1], [1, -1, 1]],
+      [[0, 1, 1], [1, 0, 1], [1, 1, 1]],
+      [[0, 1, 1], [-1, 0, 1], [-1, 1, 1]],
+    ],
+  },
+  // -Z (north)
+  {
+    n: [0, 0, -1],
+    v: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
+    ao: [
+      [[0, -1, -1], [1, 0, -1], [1, -1, -1]],
+      [[0, -1, -1], [-1, 0, -1], [-1, -1, -1]],
+      [[0, 1, -1], [-1, 0, -1], [-1, 1, -1]],
+      [[0, 1, -1], [1, 0, -1], [1, 1, -1]],
+    ],
+  },
+];
+
+const ROOM_LABELS = [
+  { text: 'MAIN AIRLOCK', x: 24.5, y: 4.9, z: 31.0, roomKey: 'airlock' },
+  { text: 'LOBBY',        x: 24.5, y: 4.9, z: 23.0, roomKey: 'lobby' },
+  { text: 'HABITAT',      x: 14.8, y: 4.9, z: 20.5, roomKey: 'habitat' },
+  { text: 'BATHROOMS',    x: 8.0,  y: 4.9, z: 20.5, roomKey: 'habitat' },
+  { text: 'KITCHEN',      x: 14.5, y: 4.9, z: 28.5, roomKey: 'kitchen' },
+  { text: 'STORAGE',      x: 34.5, y: 4.9, z: 28.5, roomKey: 'storage' },
+  { text: 'MECHANICS',    x: 35.5, y: 4.9, z: 20.5, roomKey: 'mechanics' },
+  { text: 'SCIENCE LAB',  x: 24.5, y: 4.9, z: 12.5, roomKey: 'science_lab' },
+  { text: 'LANDER + SOLAR', x: 22.0, y: 13.6, z: 43.0, roomKey: null },
+];
+
+// Minimal 4x4 matrix math (column-major for WebGL)
+function mat4Perspective(fovRad, aspect, near, far) {
+  const f = 1.0 / Math.tan(fovRad / 2);
+  const nf = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far + near) * nf, -1,
+    0, 0, 2 * far * near * nf, 0,
+  ]);
+}
+
+function mat4LookAt(eye, target, up) {
+  let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+  let len = Math.hypot(zx, zy, zz) || 1;
+  zx /= len; zy /= len; zz /= len;
+  let xx = up[1] * zz - up[2] * zy;
+  let xy = up[2] * zx - up[0] * zz;
+  let xz = up[0] * zy - up[1] * zx;
+  len = Math.hypot(xx, xy, xz) || 1;
+  xx /= len; xy /= len; xz /= len;
+  const yx = zy * xz - zz * xy;
+  const yy = zz * xx - zx * xz;
+  const yz = zx * xy - zy * xx;
+  return new Float32Array([
+    xx, yx, zx, 0,
+    xy, yy, zy, 0,
+    xz, yz, zz, 0,
+    -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+    -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+    -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+    1,
+  ]);
+}
+
+function mat4Mul(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      out[c * 4 + r] =
+        a[0 * 4 + r] * b[c * 4 + 0] +
+        a[1 * 4 + r] * b[c * 4 + 1] +
+        a[2 * 4 + r] * b[c * 4 + 2] +
+        a[3 * 4 + r] * b[c * 4 + 3];
+    }
+  }
+  return out;
+}
+
+function projectPoint(mvp, x, y, z, width, height) {
+  const cx = mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12];
+  const cy = mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13];
+  const cz = mvp[2] * x + mvp[6] * y + mvp[10] * z + mvp[14];
+  const cw = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
+  if (cw <= 0.1) return null;
+  const nx = cx / cw;
+  const ny = cy / cw;
+  const nz = cz / cw;
+  if (nz < -1 || nz > 1) return null;
+  return {
+    sx: (nx * 0.5 + 0.5) * width,
+    sy: (1 - (ny * 0.5 + 0.5)) * height,
+  };
+}
+class VoxelCutawayRenderer {
+  constructor(canvas, labelCanvas) {
+    this.canvas = canvas;
+    this.labelCanvas = labelCanvas;
+    this.labelCtx = labelCanvas ? labelCanvas.getContext('2d') : null;
+
+    const gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+    this.gl = gl;
+
+    // Camera spherical orbit state centered on the underground moonbase
+    this.cam = {
+      target: [24.0, 5.0, 24.5],
+      yaw: 0.58,
+      pitch: 0.72,
+      dist: 48.0,
+    };
+
+    this.options = {
+      cutawayMode: 'architectural', // 'architectural' | 'slice' | 'buried'
+      sliceY: 4,                    // Used in 'slice' mode (2..14)
+      overlay: 'none',              // 'none' | 'power' | 'plumbing' | 'air' | 'pheromone' | 'light'
+      showLabels: true,
+      showCeilingConduits: false,
+      darkSky: true,
+    };
+
+    // Pre-allocated dynamic mesh buffers (floats per vertex = 9: pos3, norm3, col3, emit1, ao1, light1 -> 12? actually 9+3=12)
+    this.STRIDE = 12;
+    this.staticVerts = new Float32Array(260000 * this.STRIDE);
+    this.staticCount = 0;
+    this.dynVerts = new Float32Array(24000 * this.STRIDE);
+    this.dynCount = 0;
+    this.meshDirty = true;
+
+    if (gl) {
+      this._initGL();
+    }
+    this._bindControls();
+  }
+
+  _initGL() {
+    const gl = this.gl;
+    const vs = this._compile(gl.VERTEX_SHADER, VERT_SRC);
+    const fs = this._compile(gl.FRAGMENT_SHADER, FRAG_SRC);
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error('Shader link failed: ' + gl.getProgramInfoLog(prog));
+    }
+    this.prog = prog;
+    this.loc = {
+      aPos: gl.getAttribLocation(prog, 'aPos'),
+      aNormal: gl.getAttribLocation(prog, 'aNormal'),
+      aColor: gl.getAttribLocation(prog, 'aColor'),
+      aEmit: gl.getAttribLocation(prog, 'aEmit'),
+      aAo: gl.getAttribLocation(prog, 'aAo'),
+      aLight: gl.getAttribLocation(prog, 'aLight'),
+      uMVP: gl.getUniformLocation(prog, 'uMVP'),
+      uSunDir: gl.getUniformLocation(prog, 'uSunDir'),
+    };
+    this.staticBuf = gl.createBuffer();
+    this.dynBuf = gl.createBuffer();
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+  }
+
+  _compile(type, src) {
+    const gl = this.gl;
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      throw new Error('Shader compile failed: ' + gl.getShaderInfoLog(sh));
+    }
+    return sh;
+  }
+
+  _bindControls() {
+    const el = this.canvas;
+    let dragging = false;
+    let panMode = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    el.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      panMode = e.button === 2 || e.shiftKey;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      el.setPointerCapture?.(e.pointerId);
+    });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('pointerup', () => { dragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (panMode) {
+        const s = this.cam.dist * 0.0018;
+        const cosY = Math.cos(this.cam.yaw);
+        const sinY = Math.sin(this.cam.yaw);
+        this.cam.target[0] -= (dx * cosY - dy * sinY) * s;
+        this.cam.target[2] -= (dx * sinY + dy * cosY) * s;
+        this.cam.target[0] = Math.max(4, Math.min(WORLD_W - 4, this.cam.target[0]));
+        this.cam.target[2] = Math.max(4, Math.min(WORLD_D - 4, this.cam.target[2]));
+      } else {
+        this.cam.yaw -= dx * 0.007;
+        this.cam.pitch = Math.max(0.16, Math.min(1.52, this.cam.pitch + dy * 0.006));
+      }
+    });
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.cam.dist = Math.max(14, Math.min(92, this.cam.dist * (1 + e.deltaY * 0.001)));
+    }, { passive: false });
+  }
+
+  setCameraPreset(name) {
+    if (name === 'cutaway') {
+      this.cam.target = [24.0, 5.0, 24.5];
+      this.cam.yaw = 0.58;
+      this.cam.pitch = 0.72;
+      this.cam.dist = 48.0;
+    } else if (name === 'top') {
+      this.cam.target = [23.5, 4.0, 23.0];
+      this.cam.yaw = 0.001;
+      this.cam.pitch = 1.48;
+      this.cam.dist = 45.0;
+    } else if (name === 'surface') {
+      this.cam.target = [24.0, 10.5, 36.0];
+      this.cam.yaw = -0.55;
+      this.cam.pitch = 0.56;
+      this.cam.dist = 36.0;
+    } else if (name === 'mechanics') {
+      this.cam.target = [34.5, 4.0, 20.5];
+      this.cam.yaw = -0.65;
+      this.cam.pitch = 0.68;
+      this.cam.dist = 20.0;
+    } else if (name === 'habitat') {
+      this.cam.target = [12.0, 4.0, 20.5];
+      this.cam.yaw = 0.65;
+      this.cam.pitch = 0.68;
+      this.cam.dist = 20.0;
+    }
+  }
+
+  // Decide whether voxel (x,y,z) is visible under the current cutaway / overlay mode
+  _isVisible(b, x, y, z) {
+    if (b === BLOCK.AIR) return false;
+    const { cutawayMode, sliceY, overlay, showCeilingConduits } = this.options;
+
+    // In plumbing focus mode, strip upper layers to expose Y=2 pipes & Y=3 wet fixtures cleanly
+    if (overlay === 'plumbing') {
+      if (y > 3) return false;
+      if (y === 3 && (b === BLOCK.REGOLITH || b === BLOCK.WALL || b === BLOCK.PARTITION)) return false;
+      return true;
+    }
+
+    if (cutawayMode === 'slice') {
+      return y <= sliceY;
+    }
+
+    if (cutawayMode === 'buried') {
+      return true;
+    }
+
+    // Default 'architectural' cutaway: peel away overburden above the underground base footprint
+    // while preserving the cratered lunar surface rim, Lander, Solar Array, and Ore/Ice veins!
+    const overBase = x >= 4 && x <= 42 && z >= 7 && z <= 34;
+    if (overBase) {
+      if (y >= 6) return false; // Hide solid overburden above ceiling Y=5
+      if (y === 5) {
+        if (overlay === 'power' || overlay === 'light') {
+          return b === BLOCK.CONDUIT || b === BLOCK.LIGHT;
+        }
+        if (showCeilingConduits && (b === BLOCK.CONDUIT || b === BLOCK.LIGHT)) {
+          return true;
+        }
+        return false; // Hide solid ceiling slabs so rooms are open to view from above!
+      }
+      if (y === 4 && b === BLOCK.REGOLITH) {
+        return false; // Slight bevel so walls pop cleanly
+      }
+      if (y === 4 && b === BLOCK.CONDUIT && overlay !== 'power' && !showCeilingConduits) {
+        return false; // Keep Y=3 Generators, Scrubbers, Waste Unit & Benches unobstructed in Standard cutaway
+      }
+    }
+    return true;
+  }
+
+  _pushQuad(buf, offset, x, y, z, face, r, g, b, emit, aos, light) {
+    const [nx, ny, nz] = face.n;
+    const v = face.v;
+    // Two triangles: (0,1,2) and (0,2,3)
+    const tris = [0, 1, 2, 0, 2, 3];
+    for (let k = 0; k < 6; k++) {
+      const vi = tris[k];
+      const p = v[vi];
+      buf[offset++] = x + p[0];
+      buf[offset++] = y + p[1];
+      buf[offset++] = z + p[2];
+      buf[offset++] = nx;
+      buf[offset++] = ny;
+      buf[offset++] = nz;
+      buf[offset++] = r;
+      buf[offset++] = g;
+      buf[offset++] = b;
+      buf[offset++] = emit;
+      buf[offset++] = aos[vi];
+      buf[offset++] = light;
+    }
+    return offset;
+  }
+
+  _pushBox(buf, offset, cx, cy, cz, sx, sy, sz, r, g, b, emit, light = 1.0) {
+    const x0 = cx - sx * 0.5, y0 = cy, z0 = cz - sz * 0.5;
+    for (let f = 0; f < 6; f++) {
+      const face = FACES[f];
+      const [nx, ny, nz] = face.n;
+      const v = face.v;
+      const tris = [0, 1, 2, 0, 2, 3];
+      for (let k = 0; k < 6; k++) {
+        const p = v[tris[k]];
+        buf[offset++] = x0 + p[0] * sx;
+        buf[offset++] = y0 + p[1] * sy;
+        buf[offset++] = z0 + p[2] * sz;
+        buf[offset++] = nx;
+        buf[offset++] = ny;
+        buf[offset++] = nz;
+        buf[offset++] = r;
+        buf[offset++] = g;
+        buf[offset++] = b;
+        buf[offset++] = emit;
+        buf[offset++] = 1.0;
+        buf[offset++] = light;
+      }
+    }
+    return offset;
+  }
+
+  rebuildStaticMesh(sim) {
+    if (!this.gl) return;
+    const { voxels, systems, pheromones, surfaceY, plan } = sim;
+    const { overlay } = this.options;
+    const buf = this.staticVerts;
+    const maxFloats = buf.length - 80 * this.STRIDE;
+    let off = 0;
+
+    const isVisAt = (x, y, z) => {
+      if (x < 0 || x >= WORLD_W || y < 0 || y >= WORLD_H || z < 0 || z >= WORLD_D) return false;
+      return this._isVisible(voxels[idx3(x, y, z)], x, y, z);
+    };
+
+    const isOpaqueVis = (x, y, z) => {
+      if (x < 0 || x >= WORLD_W || y < 0 || y >= WORLD_H || z < 0 || z >= WORLD_D) return false;
+      const b = voxels[idx3(x, y, z)];
+      if (!BLOCK_META[b].opaque) return false;
+      return this._isVisible(b, x, y, z);
+    };
+
+    for (let y = 0; y < WORLD_H; y++) {
+      for (let z = 0; z < WORLD_D; z++) {
+        for (let x = 0; x < WORLD_W; x++) {
+          if (off >= maxFloats) break;
+          const i = idx3(x, y, z);
+          const b = voxels[i];
+          if (!this._isVisible(b, x, y, z)) continue;
+
+          const meta = BLOCK_META[b];
+          let [r, g, bl] = meta.color;
+          let emit = meta.emissive;
+
+          // Subtle deterministic lunar regolith/floor grain variation so surfaces have tactile depth
+          const grain = (((x * 37 + y * 17 + z * 53) & 15) / 15 - 0.5) * 0.055;
+          r = Math.max(0, Math.min(1, r + grain));
+          g = Math.max(0, Math.min(1, g + grain));
+          bl = Math.max(0, Math.min(1, bl + grain));
+
+          // Overlay color modulation
+          if (overlay === 'power') {
+            const isElec =
+              b === BLOCK.GENERATOR || b === BLOCK.SOLAR || b === BLOCK.CONDUIT ||
+              b === BLOCK.LIGHT || b === BLOCK.SCRUBBER || b === BLOCK.WASTE_UNIT ||
+              b === BLOCK.AIRLOCK_DOOR || b === BLOCK.KITCHEN_UNIT || b === BLOCK.LAB_BENCH || b === BLOCK.WORKBENCH;
+            if (isElec) {
+              if (systems.poweredMask[i]) {
+                r = 1.0; g = 0.84; bl = 0.14; emit = 0.95;
+              } else {
+                r = 0.94; g = 0.25; bl = 0.25; emit = 0.72; // Unpowered alarm red
+              }
+            } else {
+              r *= 0.42; g *= 0.44; bl *= 0.48; emit = 0;
+            }
+          } else if (overlay === 'plumbing') {
+            const isPlumb =
+              b === BLOCK.PIPE || b === BLOCK.WASTE_UNIT || b === BLOCK.BATH_FIXTURE ||
+              b === BLOCK.KITCHEN_UNIT || b === BLOCK.LAB_BENCH;
+            if (isPlumb) {
+              if (systems.plumbedMask[i]) {
+                r = 0.16; g = 0.78; bl = 0.98; emit = 0.95;
+              } else {
+                r = 0.95; g = 0.48; bl = 0.18; emit = 0.7;
+              }
+            } else {
+              r *= 0.42; g *= 0.44; bl *= 0.48; emit = 0;
+            }
+          } else if (overlay === 'air') {
+            // Color room floors by pressurization/O2 status!
+            if (y === 2 && (b === BLOCK.FLOOR || b === BLOCK.PIPE)) {
+              const roomAbove = plan.roomMap[idx3(x, 3, z)];
+              if (roomAbove > 0) {
+                const o2 = systems.roomO2[roomAbove] || 0;
+                const leak = systems.vacuumMask[idx3(x, 3, z)];
+                if (leak) {
+                  r = 0.92; g = 0.26; bl = 0.26; emit = 0.45; // Vacuum breach!
+                } else if (o2 >= 0.9) {
+                  r = 0.16; g = 0.85; bl = 0.62; emit = 0.55; // Sealed & breathable!
+                } else {
+                  r = 0.92; g = 0.72; bl = 0.22; emit = 0.35; // Sealed, pressurizing
+                }
+              }
+            } else if (b === BLOCK.SCRUBBER && systems.poweredMask[i]) {
+              r = 0.22; g = 0.96; bl = 0.72; emit = 0.95;
+            }
+          } else if (overlay === 'pheromone') {
+            if (y === surfaceY[z * WORLD_W + x]) {
+              const pOre = pheromones.ore[z * WORLD_W + x];
+              const pIce = pheromones.ice[z * WORLD_W + x];
+              if (pOre > 0.08 || pIce > 0.08) {
+                const tO = Math.min(1, pOre * 0.45);
+                const tI = Math.min(1, pIce * 0.45);
+                r = Math.min(1, r * (1 - tO * 0.5) + 0.98 * tO);
+                g = Math.min(1, g * (1 - tI * 0.5) + 0.45 * tO + 0.82 * tI);
+                bl = Math.min(1, bl + 0.98 * tI);
+                emit = Math.max(emit, Math.max(tO, tI) * 0.85);
+              }
+            }
+          } else if (overlay === 'light') {
+            if (b === BLOCK.LIGHT && systems.poweredMask[i]) {
+              r = 1.0; g = 0.97; bl = 0.72; emit = 1.0;
+            }
+          } else {
+            // Standard mode: show live powered state on lights/generators/scrubbers/conduits/pipes
+            // plus subtle room-coded floor tinting so each isolated module reads clearly!
+            if (y === 2 && (b === BLOCK.FLOOR || b === BLOCK.PIPE)) {
+              const rAbove = plan.roomMap[idx3(x, 3, z)];
+              if (rAbove === 1) { r = 0.62; g = 0.56; bl = 0.52; }      // Airlock warm hazard deck
+              else if (rAbove === 2) { r = 0.60; g = 0.64; bl = 0.69; } // Lobby neutral slate tile
+              else if (rAbove === 3) { r = 0.54; g = 0.60; bl = 0.68; } // Habitat calm slate-blue floor
+              else if (rAbove === 4) { r = 0.72; g = 0.80; bl = 0.84; } // Bathroom bright ceramic tile
+              else if (rAbove === 5) { r = 0.66; g = 0.60; bl = 0.56; } // Kitchen warm galley tile
+              else if (rAbove === 6) { r = 0.58; g = 0.57; bl = 0.52; } // Storage utility deck
+              else if (rAbove === 7) { r = 0.50; g = 0.52; bl = 0.55; } // Mechanics dark industrial deck
+              else if (rAbove === 8) { r = 0.68; g = 0.76; bl = 0.75; } // Science Lab cleanroom floor
+              if (b === BLOCK.PIPE && systems.plumbedMask[i]) {
+                r = r * 0.65 + 0.14; g = g * 0.65 + 0.28; bl = bl * 0.65 + 0.36;
+                emit = 0.18;
+              }
+            } else if (b === BLOCK.REGOLITH && y <= 5) {
+              // Slightly darken excavated underground rock around base so sintered white/grey hull walls pop
+              r *= 0.76; g *= 0.76; bl *= 0.78;
+            } else if (b === BLOCK.LIGHT) {
+              if (systems.poweredMask[i]) { emit = 0.98; }
+              else { r = 0.35; g = 0.36; bl = 0.38; emit = 0.05; }
+            } else if (b === BLOCK.CONDUIT) {
+              emit = systems.poweredMask[i] ? 0.65 : 0.1;
+            } else if (b === BLOCK.SCRUBBER) {
+              emit = systems.poweredMask[i] ? 0.72 : 0.08;
+            } else if (b === BLOCK.PIPE && systems.plumbedMask[i]) {
+              emit = 0.45;
+            }
+          }
+
+          // Emit visible faces only
+          for (let f = 0; f < 6; f++) {
+            const face = FACES[f];
+            const nx = x + face.n[0];
+            const ny = y + face.n[1];
+            const nz = z + face.n[2];
+            if (isOpaqueVis(nx, ny, nz)) continue;
+
+            // Sample real 3D voxel lightmap on the air cell adjacent to this face!
+            let lv = 15;
+            if (nx >= 0 && nx < WORLD_W && ny >= 0 && ny < WORLD_H && nz >= 0 && nz < WORLD_D) {
+              lv = systems.lightMap[idx3(nx, ny, nz)];
+              // In architectural cutaway, keep unlit excavated rooms readable (soft floor fill) unless in 'light' overlay
+              if (overlay !== 'light' && ny < 6 && lv < 6) {
+                lv = 6 + lv * 0.5;
+              }
+            }
+            const lightNorm = Math.min(1, lv / 15);
+
+            // Compute per-vertex Ambient Occlusion (Minecraft smooth corner shading!)
+            let aos = [1, 1, 1, 1];
+            if (face.ao) {
+              aos = [0, 0, 0, 0];
+              for (let vi = 0; vi < 4; vi++) {
+                const [s1, s2, cr] = face.ao[vi];
+                const o1 = isVisAt(x + s1[0], y + s1[1], z + s1[2]) ? 1 : 0;
+                const o2 = isVisAt(x + s2[0], y + s2[1], z + s2[2]) ? 1 : 0;
+                const oc = isVisAt(x + cr[0], y + cr[1], z + cr[2]) ? 1 : 0;
+                const occ = (o1 && o2) ? 3 : (o1 + o2 + oc);
+                aos[vi] = 1.0 - occ * 0.16;
+              }
+            }
+
+            off = this._pushQuad(buf, off, x, y, z, face, r, g, bl, emit, aos, lightNorm);
+          }
+        }
+      }
+    }
+
+    this.staticCount = off / this.STRIDE;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.staticBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, off), gl.STATIC_DRAW);
+    this.meshDirty = false;
+  }
+
+  _buildDynamicAgentMesh(sim) {
+    const buf = this.dynVerts;
+    let off = 0;
+    const maxFloats = buf.length - 120 * this.STRIDE;
+    const { cutawayMode, sliceY } = this.options;
+
+    for (let i = 0; i < sim.agents.length; i++) {
+      if (off >= maxFloats) break;
+      const a = sim.agents[i];
+      if (cutawayMode === 'slice' && a.y > sliceY + 1.5) continue;
+
+      const roleRgb = ROLE_META[a.role]?.rgb || [0.9, 0.9, 0.9];
+
+      // Rover lower chassis (metallic dark titanium body)
+      off = this._pushBox(buf, off, a.x, a.y + 0.04, a.z, 0.58, 0.24, 0.58, 0.24, 0.28, 0.34, 0.08, 1.0);
+      // Top role-colored LED halo ring (inspired by Slugbot's WS2812B LED ring!)
+      off = this._pushBox(buf, off, a.x, a.y + 0.28, a.z, 0.46, 0.14, 0.46, roleRgb[0], roleRgb[1], roleRgb[2], 0.95, 1.0);
+
+      // Cargo indicator block on top when hauling foraged metal / ice / regolith
+      if (a.carryType) {
+        const cr = a.carryType === 'metal' ? [0.92, 0.60, 0.24]
+          : a.carryType === 'ice' ? [0.46, 0.88, 1.0]
+          : [0.68, 0.68, 0.72];
+        off = this._pushBox(buf, off, a.x, a.y + 0.44, a.z, 0.26, 0.22, 0.26, cr[0], cr[1], cr[2], 0.55, 1.0);
+      }
+
+      // Active sintering/excavation pulse indicator when working on a block
+      if (a.state === 'work' && a.targetTask) {
+        const t = a.targetTask;
+        const pulse = a.role === 'excavate' ? [1.0, 0.65, 0.15] : [0.35, 0.95, 0.85];
+        off = this._pushBox(buf, off, t.x + 0.5, t.y + 0.25, t.z + 0.5, 0.42, 0.42, 0.42, pulse[0], pulse[1], pulse[2], 0.92, 1.0);
+      }
+    }
+
+    this.dynCount = off / this.STRIDE;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, off), gl.DYNAMIC_DRAW);
+  }
+
+  _bindVertexAttribs(buffer) {
+    const gl = this.gl;
+    const strideBytes = this.STRIDE * 4;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(this.loc.aPos);
+    gl.vertexAttribPointer(this.loc.aPos, 3, gl.FLOAT, false, strideBytes, 0);
+    gl.enableVertexAttribArray(this.loc.aNormal);
+    gl.vertexAttribPointer(this.loc.aNormal, 3, gl.FLOAT, false, strideBytes, 12);
+    gl.enableVertexAttribArray(this.loc.aColor);
+    gl.vertexAttribPointer(this.loc.aColor, 3, gl.FLOAT, false, strideBytes, 24);
+    gl.enableVertexAttribArray(this.loc.aEmit);
+    gl.vertexAttribPointer(this.loc.aEmit, 1, gl.FLOAT, false, strideBytes, 36);
+    gl.enableVertexAttribArray(this.loc.aAo);
+    gl.vertexAttribPointer(this.loc.aAo, 1, gl.FLOAT, false, strideBytes, 40);
+    gl.enableVertexAttribArray(this.loc.aLight);
+    gl.vertexAttribPointer(this.loc.aLight, 1, gl.FLOAT, false, strideBytes, 44);
+  }
+
+  render(sim) {
+    const gl = this.gl;
+    if (!gl) return;
+
+    // Resize canvas cleanly to match device pixel ratio
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+      if (this.labelCanvas) {
+        this.labelCanvas.width = w;
+        this.labelCanvas.height = h;
+      }
+    }
+
+    if (this.meshDirty || sim.voxelsDirty || (this.options.overlay === 'pheromone' && sim.tick % 4 === 0)) {
+      this.rebuildStaticMesh(sim);
+      sim.voxelsDirty = false;
+    }
+
+    this._buildDynamicAgentMesh(sim);
+
+    gl.viewport(0, 0, w, h);
+    if (this.options.darkSky) {
+      gl.clearColor(0.055, 0.070, 0.102, 1.0); // Deep lunar space sky
+    } else {
+      gl.clearColor(0.89, 0.91, 0.94, 1.0);    // Clean studio light backdrop
+    }
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    const { target, yaw, pitch, dist } = this.cam;
+    const cp = Math.cos(pitch);
+    const eye = [
+      target[0] + Math.sin(yaw) * cp * dist,
+      target[1] + Math.sin(pitch) * dist,
+      target[2] + Math.cos(yaw) * cp * dist,
+    ];
+    const proj = mat4Perspective((42 * Math.PI) / 180, w / h, 0.5, 220.0);
+    const view = mat4LookAt(eye, target, [0, 1, 0]);
+    const mvp = mat4Mul(proj, view);
+
+    gl.useProgram(this.prog);
+    gl.uniformMatrix4fv(this.loc.uMVP, false, mvp);
+    gl.uniform3f(this.loc.uSunDir, 0.45, 0.80, 0.39);
+
+    if (this.staticCount > 0) {
+      this._bindVertexAttribs(this.staticBuf);
+      gl.drawArrays(gl.TRIANGLES, 0, this.staticCount);
+    }
+    if (this.dynCount > 0) {
+      this._bindVertexAttribs(this.dynBuf);
+      gl.drawArrays(gl.TRIANGLES, 0, this.dynCount);
+    }
+
+    this._renderLabels(sim, mvp, w, h, dpr);
+  }
+
+  _renderLabels(sim, mvp, w, h, dpr) {
+    if (!this.labelCtx) return;
+    const ctx = this.labelCtx;
+    ctx.clearRect(0, 0, w, h);
+    if (!this.options.showLabels) return;
+
+    const roomMapByKey = {};
+    if (sim.systemsSummary?.air?.rooms) {
+      for (const r of sim.systemsSummary.air.rooms) roomMapByKey[r.key] = r;
+    }
+
+    ctx.save();
+    ctx.font = `600 ${Math.round(11 * dpr)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const lbl of ROOM_LABELS) {
+      if (this.options.cutawayMode === 'buried' && lbl.roomKey !== null) continue;
+      const p = projectPoint(mvp, lbl.x, lbl.y, lbl.z, w, h);
+      if (!p) continue;
+
+      const rm = lbl.roomKey ? roomMapByKey[lbl.roomKey] : null;
+      let statusDot = null;
+      if (rm) {
+        statusDot = rm.breathable ? '#34d399' : rm.sealed ? '#facc15' : '#94a3b8';
+      }
+
+      const textW = ctx.measureText(lbl.text).width;
+      const padX = 7 * dpr + (statusDot ? 9 * dpr : 0);
+      const boxW = textW + padX * 2 - (statusDot ? 4 * dpr : 0);
+      const boxH = 19 * dpr;
+      const bx = p.sx - boxW / 2;
+      const by = p.sy - boxH / 2;
+
+      ctx.fillStyle = this.options.darkSky ? 'rgba(13, 18, 28, 0.82)' : 'rgba(255, 255, 255, 0.88)';
+      ctx.strokeStyle = this.options.darkSky ? 'rgba(148, 163, 184, 0.35)' : 'rgba(30, 41, 59, 0.25)';
+      ctx.lineWidth = 1 * dpr;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(bx, by, boxW, boxH, 4 * dpr) : ctx.rect(bx, by, boxW, boxH);
+      ctx.fill();
+      ctx.stroke();
+
+      if (statusDot) {
+        ctx.fillStyle = statusDot;
+        ctx.beginPath();
+        ctx.arc(bx + 8 * dpr, p.sy, 3.2 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = this.options.darkSky ? '#e2e8f0' : '#0f172a';
+      ctx.fillText(lbl.text, p.sx + (statusDot ? 4 * dpr : 0), p.sy + 0.5 * dpr);
+    }
+    ctx.restore();
+  }
+}
+
+
+// === site/ui.js ===
+// Interactive Mission Control UI controller for the Colonize lunar swarm simulator.
+function mountColonizeApp(root = document) {
+  const canvas = root.getElementById('viewport3d');
+  const labelCanvas = root.getElementById('labelOverlay');
+  const roleChartCanvas = root.getElementById('roleChart');
+
+  let seed = 42;
+  let numAgents = 28;
+  let playing = true;
+  let speed = 3; // ticks per animation frame
+
+  let sim = new MoonbaseSim({ seed, numAgents });
+  const renderer = new VoxelCutawayRenderer(canvas, labelCanvas);
+
+  // Sync canvas sky theme cleanly with light/dark mode if present
+  function syncTheme() {
+    const isLight = document.documentElement.classList.contains('light');
+    renderer.options.darkSky = !isLight;
+    renderer.meshDirty = true;
+    drawRoleChart();
+  }
+  window.addEventListener('themechange', syncTheme);
+
+  // UI elements
+  const btnPlay = root.getElementById('btnPlay');
+  const btnReset = root.getElementById('btnReset');
+  const btnFast = root.getElementById('btnFast');
+  const selSpeed = root.getElementById('selSpeed');
+  const inpSeed = root.getElementById('inpSeed');
+  const rngAgents = root.getElementById('rngAgents');
+  const lblAgents = root.getElementById('lblAgents');
+  const selCutaway = root.getElementById('selCutaway');
+  const sliceWrap = root.getElementById('sliceWrap');
+  const rngSlice = root.getElementById('rngSlice');
+  const lblSlice = root.getElementById('lblSlice');
+  const chkLabels = root.getElementById('chkLabels');
+  const btnExportJson = root.getElementById('btnExportJson');
+  const btnExportAscii = root.getElementById('btnExportAscii');
+
+  function resetSim(newSeed = seed, newAgents = numAgents) {
+    seed = Number(newSeed) || 42;
+    numAgents = Number(newAgents) || 28;
+    sim = new MoonbaseSim({ seed, numAgents });
+    renderer.meshDirty = true;
+    updateTelemetry();
+  }
+
+  btnPlay?.addEventListener('click', () => {
+    playing = !playing;
+    btnPlay.textContent = playing ? 'Pause' : 'Play';
+  });
+
+  btnReset?.addEventListener('click', () => {
+    resetSim(Number(inpSeed?.value || 42) + 1, numAgents);
+    if (inpSeed) inpSeed.value = String(seed);
+  });
+
+  inpSeed?.addEventListener('change', () => {
+    resetSim(Number(inpSeed.value || 42), numAgents);
+  });
+
+  btnFast?.addEventListener('click', () => {
+    // Fast-forward up to 2200 ticks to inspect the completed pressurized base immediately
+    let guard = 0;
+    while (sim.completedTick === null && guard < 260) {
+      sim.step(10);
+      guard++;
+    }
+    if (sim.completedTick === null) sim.step(30);
+    renderer.meshDirty = true;
+    updateTelemetry();
+  });
+
+  selSpeed?.addEventListener('change', () => {
+    speed = Number(selSpeed.value) || 3;
+  });
+
+  rngAgents?.addEventListener('input', () => {
+    if (lblAgents) lblAgents.textContent = `${rngAgents.value} bots`;
+  });
+  rngAgents?.addEventListener('change', () => {
+    resetSim(seed, Number(rngAgents.value));
+  });
+
+  selCutaway?.addEventListener('change', () => {
+    renderer.options.cutawayMode = selCutaway.value;
+    if (sliceWrap) sliceWrap.style.display = selCutaway.value === 'slice' ? 'flex' : 'none';
+    renderer.meshDirty = true;
+  });
+
+  rngSlice?.addEventListener('input', () => {
+    renderer.options.sliceY = Number(rngSlice.value);
+    if (lblSlice) lblSlice.textContent = `Y=${rngSlice.value}`;
+    renderer.meshDirty = true;
+  });
+
+  chkLabels?.addEventListener('change', () => {
+    renderer.options.showLabels = chkLabels.checked;
+  });
+
+  // Camera preset buttons
+  root.querySelectorAll('[data-cam]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      renderer.setCameraPreset(btn.dataset.cam);
+      root.querySelectorAll('[data-cam]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+
+  // Overlay mode buttons
+  root.querySelectorAll('[data-overlay]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      renderer.options.overlay = btn.dataset.overlay;
+      renderer.meshDirty = true;
+      root.querySelectorAll('[data-overlay]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+
+  function downloadBlob(filename, text, mime) {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  btnExportJson?.addEventListener('click', () => {
+    const payload = exportWarpCraftPayload(sim);
+    downloadBlob(`colonize_seed${sim.seed}_t${sim.tick}_warpcraft.json`, JSON.stringify(payload), 'application/json');
+  });
+
+  btnExportAscii?.addEventListener('click', () => {
+    const txt = exportAsciiSlices(sim);
+    downloadBlob(`colonize_seed${sim.seed}_t${sim.tick}_ascii.txt`, txt, 'text/plain');
+  });
+
+  function setCheck(id, ok, detail) {
+    const el = root.getElementById(id);
+    if (!el) return;
+    const dot = el.querySelector('.dot');
+    const val = el.querySelector('.val');
+    if (dot) {
+      dot.style.background = ok ? '#10b981' : '#f59e0b';
+    }
+    if (val) val.textContent = detail;
+  }
+
+  function drawRoleChart() {
+    if (!roleChartCanvas) return;
+    const ctx = roleChartCanvas.getContext('2d');
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.max(120, roleChartCanvas.clientWidth || 280);
+    const ch = Math.max(70, roleChartCanvas.clientHeight || 96);
+    if (roleChartCanvas.width !== Math.floor(cw * dpr) || roleChartCanvas.height !== Math.floor(ch * dpr)) {
+      roleChartCanvas.width = Math.floor(cw * dpr);
+      roleChartCanvas.height = Math.floor(ch * dpr);
+    }
+    const W = roleChartCanvas.width;
+    const H = roleChartCanvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    const hist = sim.history;
+    if (!hist || hist.length < 2) return;
+
+    const totalAgents = Math.max(1, sim.agents.length);
+    const dx = W / Math.max(1, hist.length - 1);
+
+    // Draw stacked area chart of dynamic role proportions
+    const cumBottom = new Float32Array(hist.length);
+    for (let ri = 0; ri < ROLES.length; ri++) {
+      const role = ROLES[ri];
+      ctx.beginPath();
+      for (let i = 0; i < hist.length; i++) {
+        const yTop = H * (1 - (cumBottom[i] + (hist[i].roleCounts[role] || 0)) / totalAgents);
+        const x = i * dx;
+        if (i === 0) ctx.moveTo(x, yTop);
+        else ctx.lineTo(x, yTop);
+      }
+      for (let i = hist.length - 1; i >= 0; i--) {
+        const yBot = H * (1 - cumBottom[i] / totalAgents);
+        ctx.lineTo(i * dx, yBot);
+      }
+      ctx.closePath();
+      ctx.fillStyle = ROLE_META[role].color;
+      ctx.globalAlpha = 0.85;
+      ctx.fill();
+      for (let i = 0; i < hist.length; i++) {
+        cumBottom[i] += hist[i].roleCounts[role] || 0;
+      }
+    }
+    ctx.globalAlpha = 1.0;
+  }
+
+  function updateTelemetry() {
+    const p = sim.getProgress();
+    const sys = p.systems;
+
+    const elTick = root.getElementById('statTick');
+    const elProg = root.getElementById('statProg');
+    const elBar = root.getElementById('progBarFill');
+    const elBadge = root.getElementById('missionStatus');
+
+    if (elTick) elTick.textContent = `T+${p.tick}`;
+    if (elProg) elProg.textContent = `${p.pct.toFixed(1)}% (${p.done}/${p.total})`;
+    if (elBar) elBar.style.width = `${Math.min(100, p.pct)}%`;
+    if (elBadge) {
+      if (sys?.ready?.allPassed && p.done === p.total) {
+        elBadge.textContent = `ONLINE @ T+${sim.completedTick ?? p.tick}`;
+        elBadge.style.color = '#10b981';
+      } else {
+        const activeCount = p.unlockedWaves.filter(Boolean).length;
+        elBadge.textContent = `BUILDING · WAVE ${activeCount}/8`;
+        elBadge.style.color = '#f59e0b';
+      }
+    }
+
+    if (sys) {
+      setCheck('chkAir', sys.ready.airtight, `${sys.air.sealedRooms}/${sys.air.totalRooms} sealed`);
+      setCheck('chkIso', sys.ready.isolated, sys.air.isolationPassed ? '5/5 isolated' : 'sealing doors');
+      setCheck('chkO2', sys.ready.breathable, `${sys.air.breathableRooms}/${sys.air.totalRooms} breathable`);
+      setCheck(
+        'chkPower',
+        sys.ready.electrical,
+        `${sys.electrical.poweredDevices}/${sys.electrical.totalDevices} · +${sys.electrical.netKW} kW`
+      );
+      setCheck(
+        'chkPlumb',
+        sys.ready.plumbing,
+        `${sys.plumbing.connectedFixtures}/${sys.plumbing.totalFixtures} wet → waste`
+      );
+      setCheck(
+        'chkLight',
+        sys.ready.lighting,
+        `${sys.lighting.litRooms}/${sys.lighting.totalRooms} rooms (${sys.lighting.poweredLights}/${sys.lighting.totalLights})`
+      );
+
+      // Update compact room list
+      const roomList = root.getElementById('roomList');
+      if (roomList) {
+        let html = '';
+        for (const r of sys.air.rooms) {
+          const col = r.breathable ? '#10b981' : r.sealed ? '#f59e0b' : '#64748b';
+          const status = r.breathable ? `O2 ${r.o2Pct}%` : r.sealed ? 'Sealed' : `${r.excavatedPct}% dug`;
+          html += `<div class="room-row"><span class="room-name"><span class="mini-dot" style="background:${col}"></span>${r.name}</span><span class="mono">${status}</span></div>`;
+        }
+        roomList.innerHTML = html;
+      }
+    }
+
+    // Inventory & ISRU foraging counters
+    const elReg = root.getElementById('invReg');
+    const elMet = root.getElementById('invMet');
+    const elIce = root.getElementById('invIce');
+    const elCmp = root.getElementById('invCmp');
+    const elDepot = root.getElementById('depotStatus');
+    if (elReg) elReg.textContent = `${p.inventory.regolith} (+${sim.stats.excavatedRegolith} dug)`;
+    if (elMet) elMet.textContent = `${p.inventory.metal} (+${p.foraged.metal} mined)`;
+    if (elIce) elIce.textContent = `${p.inventory.ice} (+${p.foraged.ice} mined)`;
+    if (elCmp) elCmp.textContent = `${p.inventory.components} cores`;
+    if (elDepot) elDepot.textContent = p.storageOnline ? 'Storage Depot Active' : 'Lander Dropoff';
+
+    // Role counts & total switches
+    const counts = {};
+    for (const r of ROLES) counts[r] = 0;
+    let switches = 0;
+    for (const a of sim.agents) {
+      counts[a.role]++;
+      switches += a.roleSwitches;
+    }
+    const roleLegend = root.getElementById('roleLegend');
+    if (roleLegend) {
+      roleLegend.innerHTML = ROLES.map(
+        (r) =>
+          `<span class="role-chip"><span class="mini-dot" style="background:${ROLE_META[r].color}"></span>${ROLE_META[r].label.split(' ')[0]} <b>${counts[r]}</b></span>`
+      ).join('');
+    }
+    const elSw = root.getElementById('statSwitches');
+    if (elSw) elSw.textContent = `${switches} switches`;
+
+    drawRoleChart();
+  }
+
+  // Expose live inspection hook for automated verification
+  window.__colonize = {
+    getSim: () => sim,
+    getRenderer: () => renderer,
+    fastForward: () => btnFast?.click(),
+    setOverlay: (ov) => {
+      renderer.options.overlay = ov;
+      renderer.meshDirty = true;
+    },
+    setCutaway: (mode, sliceY) => {
+      renderer.options.cutawayMode = mode;
+      if (sliceY !== undefined) renderer.options.sliceY = sliceY;
+      renderer.meshDirty = true;
+    },
+  };
+
+  syncTheme();
+  updateTelemetry();
+
+  let frame = 0;
+  function loop() {
+    if (playing && !(sim.completedTick !== null && sim.tick > sim.completedTick + 80)) {
+      sim.step(speed);
+    }
+    renderer.render(sim);
+    frame++;
+    if (frame % 6 === 0) updateTelemetry();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+mountColonizeApp(document);
+})();
+</script>
+</body>
+</html>

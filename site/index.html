@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colonize — Autonomous Stigmergic Lunar Base Swarm</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%230ea5e9'/></svg>" />
+  <meta name="description" content="Autonomous stigmergic swarm building a pressurized underground lunar base with airtight modules, electrical grid, sub-floor plumbing, lighting, and air scrubbers." />
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121824;
+      --surface-2: #182132;
+      --border: #253147;
+      --fg: #e6edf7;
+      --muted: #8ea0b8;
+      --accent: #38bdf8;
+      --ok: #10b981;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 348px;
+      height: 100vh;
+      overflow: hidden;
+    }
+    @media (max-width: 960px) {
+      .app { grid-template-columns: 1fr; height: auto; overflow: visible; }
+    }
+    .stage-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      border-right: 1px solid var(--border);
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .title-group h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    .title-group .sub {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    button, select, input[type="number"] {
+      background: var(--surface-2);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover, select:hover { border-color: #465b7f; }
+    button.primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    button.active {
+      background: #1e3a5f;
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+    .viewport-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 360px;
+      background: #0e121a;
+      overflow: hidden;
+    }
+    #viewport3d, #labelOverlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #labelOverlay { pointer-events: none; }
+    .cam-hint {
+      position: absolute;
+      left: 12px;
+      bottom: 10px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      background: rgba(11, 15, 23, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #cbd5e1;
+      font-size: 12px;
+      pointer-events: none;
+    }
+    .bottombar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .bar-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .bar-label {
+      color: var(--muted);
+      font-size: 12px;
+      margin-right: 4px;
+    }
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding: 10px 12px;
+      background: var(--bg);
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      flex-shrink: 0;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .panel-head > span:last-child { white-space: nowrap; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .prog-track {
+      height: 7px;
+      background: var(--surface-2);
+      border-radius: 99px;
+      overflow: hidden;
+      margin: 6px 0 8px;
+    }
+    .prog-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #0ea5e9, #10b981);
+      transition: width 160ms ease;
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(37, 49, 71, 0.55);
+      font-size: 12px;
+    }
+    .check-row:last-child { border-bottom: none; }
+    .check-left { display: flex; align-items: center; gap: 7px; }
+    .dot, .mini-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 99px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .mini-dot { width: 7px; height: 7px; margin-right: 5px; }
+    #roleChart {
+      width: 100%;
+      height: 86px;
+      display: block;
+      border-radius: 5px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .role-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      margin-top: 7px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .role-chip { display: inline-flex; align-items: center; }
+    .role-chip b { color: var(--fg); margin-left: 3px; font-weight: 600; }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px 8px;
+      font-size: 12px;
+    }
+    .kv-grid .k { color: var(--muted); }
+    .room-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 3px 0;
+      font-size: 12px;
+      border-bottom: 1px solid rgba(37, 49, 71, 0.4);
+    }
+    .room-row:last-child { border-bottom: none; }
+    .room-name { display: inline-flex; align-items: center; }
+    .slider-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <main class="stage-col">
+      <header class="topbar">
+        <div class="title-group">
+          <h1>Colonize — Stigmergic Lunar Base Swarm</h1>
+          <div class="sub">Underground pressurized 3D voxel colony · Response-threshold role switching</div>
+        </div>
+        <div class="controls">
+          <button id="btnPlay" class="primary">Pause</button>
+          <button id="btnFast" title="Run forward to completed base">Fast-Forward</button>
+          <select id="selSpeed" aria-label="Simulation speed">
+            <option value="1">1×</option>
+            <option value="3" selected>3×</option>
+            <option value="8">8×</option>
+            <option value="20">20×</option>
+          </select>
+          <label class="slider-inline">
+            Seed
+            <input id="inpSeed" type="number" value="42" min="1" max="99999" style="width:66px" />
+          </label>
+          <button id="btnReset">New Seed</button>
+        </div>
+      </header>
+
+      <div class="viewport-wrap">
+        <canvas id="viewport3d"></canvas>
+        <canvas id="labelOverlay"></canvas>
+        <div class="cam-hint">Drag: Orbit · Shift+Drag / Right-Drag: Pan · Scroll: Zoom</div>
+      </div>
+
+      <div class="bottombar">
+        <div class="bar-group">
+          <span class="bar-label">Overlay</span>
+          <button data-overlay="none" class="active">Standard</button>
+          <button data-overlay="power">Power Grid</button>
+          <button data-overlay="plumbing">Plumbing</button>
+          <button data-overlay="air">Air / O2</button>
+          <button data-overlay="pheromone">Pheromones</button>
+          <button data-overlay="light">3D Light</button>
+        </div>
+        <div class="bar-group">
+          <span class="bar-label">View</span>
+          <select id="selCutaway" aria-label="Cutaway mode">
+            <option value="architectural" selected>Architectural Cutaway</option>
+            <option value="slice">Horizontal Y-Slice</option>
+            <option value="buried">Full Buried Surface</option>
+          </select>
+          <label id="sliceWrap" class="slider-inline" style="display:none">
+            <input id="rngSlice" type="range" min="2" max="14" value="4" />
+            <span id="lblSlice" class="mono">Y=4</span>
+          </label>
+          <button data-cam="cutaway" class="active">Iso</button>
+          <button data-cam="top">Plan</button>
+          <button data-cam="surface">Surface</button>
+          <button data-cam="mechanics">Power Bay</button>
+          <button data-cam="habitat">Habitat</button>
+          <label class="slider-inline" style="margin-left:4px">
+            <input id="chkLabels" type="checkbox" checked /> Labels
+          </label>
+        </div>
+      </div>
+    </main>
+
+    <aside class="sidebar">
+      <section class="panel">
+        <div class="panel-head">
+          <span>Mission Verification</span>
+          <span id="missionStatus" class="mono">BUILDING</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12px">
+          <span id="statProg" class="mono">0%</span>
+          <span id="statTick" class="mono" style="color:var(--muted)">T+0</span>
+        </div>
+        <div class="prog-track"><div id="progBarFill" class="prog-fill"></div></div>
+        <div id="chkAir" class="check-row"><span class="check-left"><span class="dot"></span>Airtight Hull</span><span class="val mono">-</span></div>
+        <div id="chkIso" class="check-row"><span class="check-left"><span class="dot"></span>Module Isolation</span><span class="val mono">-</span></div>
+        <div id="chkO2" class="check-row"><span class="check-left"><span class="dot"></span>Air Scrubbers &amp; O2</span><span class="val mono">-</span></div>
+        <div id="chkPower" class="check-row"><span class="check-left"><span class="dot"></span>Electrical Grid</span><span class="val mono">-</span></div>
+        <div id="chkPlumb" class="check-row"><span class="check-left"><span class="dot"></span>Waste &amp; Plumbing</span><span class="val mono">-</span></div>
+        <div id="chkLight" class="check-row"><span class="check-left"><span class="dot"></span>3D Room Lighting</span><span class="val mono">-</span></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <span>Threshold Role Switching</span>
+          <span id="statSwitches" class="mono">0 switches</span>
+        </div>
+        <canvas id="roleChart"></canvas>
+        <div id="roleLegend" class="role-legend"></div>
+        <div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted)">
+          <span>Swarm Size</span>
+          <label class="slider-inline">
+            <input id="rngAgents" type="range" min="12" max="48" step="4" value="28" />
+            <span id="lblAgents" class="mono">28 bots</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <span>ISRU Materials</span>
+          <span id="depotStatus" class="mono" style="color:var(--accent)">Lander</span>
+        </div>
+        <div class="kv-grid">
+          <span class="k">Sinter Regolith</span><span id="invReg" class="mono">-</span>
+          <span class="k">Ilmenite Metal</span><span id="invMet" class="mono">-</span>
+          <span class="k">Crater Water Ice</span><span id="invIce" class="mono">-</span>
+          <span class="k">Lander Cores</span><span id="invCmp" class="mono">-</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <span>Pressurized Modules</span>
+          <span class="mono">7 zones</span>
+        </div>
+        <div id="roomList"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><span>WarpCraft Export</span><span class="mono">Z-up v1</span></div>
+        <div style="display:flex;gap:6px">
+          <button id="btnExportJson" style="flex:1">Export JSON</button>
+          <button id="btnExportAscii" style="flex:1">Export ASCII</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <script type="module">
+    import { mountColonizeApp } from './ui.js';
+    mountColonizeApp(document);
+  </script>
+</body>
+</html>

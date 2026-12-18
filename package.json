@@ -1,0 +1,13 @@
+{
+  "name": "colonize",
+  "version": "0.1.0",
+  "description": "Stigmergic autonomous swarm construction of an underground lunar base in a 3D voxel world with WarpCraft export.",
+  "type": "module",
+  "scripts": {
+    "verify": "node scripts/verify.mjs",
+    "export": "node scripts/export_warpcraft.mjs",
+    "build-artifact": "node scripts/build_artifact.mjs",
+    "serve": "node scripts/serve.mjs"
+  },
+  "license": "MIT"
+}
