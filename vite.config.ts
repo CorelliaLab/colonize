@@ -10,10 +10,7 @@ export default defineConfig({
     target: 'es2022',
     rollupOptions: {
       input: {
-        monographs: resolve(__dirname, 'monographs.html'),
-      },
-      output: {
-        inlineDynamicImports: true,
+        main: resolve(__dirname, 'index.html'),
       },
     },
   },

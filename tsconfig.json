@@ -12,5 +12,5 @@
     "noEmit": true,
     "strict": true
   },
-  "include": ["src/monographs.ts", "src/vite-env.d.ts"]
+  "include": ["src/monographs.ts", "src/vite-env.d.ts", "src/v2/**/*.ts", "tests/**/*.ts"]
 }

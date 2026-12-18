@@ -1,9 +1,15 @@
 # Colonize — Stigmergic Autonomous Lunar Base Swarm
 
-- **Research Monographs (GitHub Pages Reader):** https://corellialab.github.io/colonize/monographs.html
-- **Live 3D Demo (Iteration 1):** https://corellialab.github.io/colonize/
+- **Live 3D Simulator (Colonize v2.1 — Three.js PBR + Rapier3D WASM):** https://corellialab.github.io/colonize/
+- **Research Monographs (12-Volume GitHub Pages Reader):** https://corellialab.github.io/colonize/monographs.html
+- **Iteration 1 Archive (Underground Voxel Base):** https://corellialab.github.io/colonize/legacy.html
 
-An autonomous multi-agent swarm simulation and research monograph series exploring stigmergic, ground-climbing collective construction for planetary shelters and bases.
+**Colonize v2.1** implements the most feasible planetary collective construction architecture identified across our 12-volume research monograph series: **zero-climbing flat-rolling shuttle rovers (`Colonize-S1`)** stocking a **Stigmergic Ground Transfer Pad** via Bonabeau response thresholds, paired with switchable overhead lifters (**NASA LSMS Slewing Crane** with regolith ballast + **Singer-Seering ZVD Anti-Sway Input Shaping**, or **Hanging 8-Cable CDPR / NIST RoboCrane** with live `W(x)t + f_ext = 0` tension heatmap) assembling a **64-brick Self-Supporting Corbelled Lunar Vault** inside real **Rapier3D WASM** gravity physics.
+
+### Key v2.1 Interactive Capabilities
+- **Real Counterweight Physics Ablation:** Toggle between `Safe DAG` (`0` collapses, `< 1°` tilt, autonomous drive-through shelter verification) and `Naive Greedy` (omits outer buttresses so real Rapier3D gravity visibly tips corbel bricks into the vault tunnel).
+- **Real Lunar Anti-Sway Ablation:** Toggle `ZVD Anti-Sway ON` (`~0.2°` residual sway) vs `OFF` (`> 25°` uncompensated lunar-vacuum pendulum oscillation).
+- **Explainable `xSwarm` Mind Inspector & Perturbations:** Click any rover, crane/CDPR, or placed brick to inspect live local guard checks, ToF sensor fan, and tension/tilt metrics—or interactively **Knock Out Brick** (triggers autonomous repair!) and **Toggle Rover Fault**.
 
 ## Research Monographs (Foundations for Iteration 2)
 

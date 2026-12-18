@@ -5,23 +5,31 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/build_artifact.mjs && tsc --noEmit && vite build && node scripts/assemble_pages.mjs",
+    "build": "node scripts/build_artifact.mjs && tsc --noEmit && vite build && vite build --config vite.monographs.config.ts && node scripts/assemble_pages.mjs",
     "preview": "vite preview",
     "verify": "node scripts/verify.mjs",
+    "verify:v2": "vitest run",
     "export": "node scripts/export_warpcraft.mjs",
     "build-artifact": "node scripts/build_artifact.mjs",
     "serve": "node scripts/serve.mjs"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "camera-controls": "^3.1.2",
     "katex": "^0.16.21",
     "marked": "^15.0.7",
-    "mermaid": "^11.6.0"
+    "mermaid": "^11.6.0",
+    "simplex-noise": "^4.0.3",
+    "three": "^0.187.0",
+    "uplot": "^1.6.32"
   },
   "devDependencies": {
     "@types/katex": "^0.16.7",
     "@types/node": "^22.13.10",
+    "@types/three": "^0.187.0",
     "typescript": "^5.8.2",
-    "vite": "^6.2.2"
+    "vite": "^6.2.2",
+    "vitest": "^5.1.2"
   },
   "license": "MIT"
 }
