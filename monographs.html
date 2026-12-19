@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Research Monographs // Colonize Lunar Swarm</title>
+    <title>Research Monographs // Colonize v2 Collective & v1 Archive</title>
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%230ea5e9'/%3E%3Cpath d='M8 22h16v-3H21v-4h-3v-3h-4v3h-3v4H8z' fill='%23070b12'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23f59e0b'/%3E%3Cpath d='M8 22h16v-3H21v-4h-3v-3h-4v3h-3v4H8z' fill='%23070b12'/%3E%3C/svg%3E"
     />
     <meta
       name="description"
-      content="Research monographs covering biological hive construction, ground-climbing swarm robotics (TERMES/SRoCS/BILL-E), the Corbelled Lunar Vault benchmark, hardware MVP BOM, explainable Three.js telemetry, verified OSS catalog, and Colonize v2 system architecture."
+      content="Colonize Research Monographs: Series II (v2 Industrialized Robotic Construction Collective — construction trades, manufacturing/ports/logistics, aerospace/NewSpace, alignment, and system specifications) plus Series I (v1 Bio-Inspired Swarm Archive)."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -24,19 +24,29 @@
     <div class="reader-shell">
       <header class="reader-topbar">
         <div class="topbar-left">
-          <a href="./index.html" class="sim-back-link" id="link-back-sim">← 3D Simulator</a>
+          <a href="./index.html" class="sim-back-link" id="link-back-sim">← v2 Collective Sim</a>
           <span class="topbar-sep" aria-hidden="true">/</span>
           <div class="topbar-brand">
             <span class="topbar-kicker">CORELLIALAB // COLONIZE</span>
-            <span class="topbar-title">Research Monographs</span>
+            <span class="topbar-title" id="topbar-series-title">Series II · Collective Monographs</span>
           </div>
         </div>
+
+        <div class="version-switcher" role="tablist" aria-label="Research Series Version">
+          <button type="button" class="ver-tab active" id="btn-series-v2" role="tab" aria-selected="true">
+            <span class="ver-dot active"></span> v2 · Collective (Active)
+          </button>
+          <button type="button" class="ver-tab" id="btn-series-v1" role="tab" aria-selected="false">
+            <span class="ver-dot archive"></span> v1 · Bio-Swarm Archive
+          </button>
+        </div>
+
         <div class="topbar-right">
           <button type="button" class="top-btn" id="btn-theme-toggle" title="Toggle dark and light paper reading theme">
             Paper Theme
           </button>
           <a
-            href="https://github.com/CorelliaLab/colonize/tree/main/docs/monographs"
+            href="https://github.com/CorelliaLab/colonize/tree/main/docs/v2-collective"
             target="_blank"
             rel="noopener noreferrer"
             class="top-btn"
@@ -50,20 +60,28 @@
       <div class="reader-grid">
         <!-- Left Volume Navigation -->
         <aside class="vol-sidebar" aria-label="Monograph volumes">
-          <div class="sidebar-label">Series Index</div>
+          <div class="sidebar-label" id="sidebar-series-label">Series II · v2 Collective</div>
           <nav class="vol-list" id="vol-list"></nav>
 
-          <div class="sidebar-note">
+          <div class="sidebar-note" id="sidebar-note">
             <strong>Single Source of Truth</strong>
-            <p>
-              Rendered directly from <code>docs/monographs/*.md</code> with live-verified citations,
+            <p id="sidebar-note-text">
+              Rendered directly from <code>docs/v2-collective/*.md</code> with live-verified citations,
               Mermaid architecture diagrams, and KaTeX mathematics.
             </p>
+            <div class="sidebar-links" id="sidebar-sim-links"></div>
           </div>
         </aside>
 
         <!-- Main Academic Reading Pane -->
         <main class="reader-main" id="reader-main">
+          <div class="archive-banner" id="archive-banner" hidden>
+            <strong>Version 1 Archive (Bio-Inspired Swarm Era):</strong>
+            These 12 volumes document Colonize's original stigmergic brick-stacking research.
+            <a href="./v1/vault.html">Open v1.1 Vault Sim</a> ·
+            <a href="./v1/voxel.html">Open v1.0 Voxel Sim</a> ·
+            <button type="button" class="inline-switch-btn" id="btn-jump-v2">Switch to Active v2 Collective →</button>
+          </div>
           <article class="monograph-article" id="monograph-article"></article>
 
           <nav class="pager-nav" id="pager-nav" aria-label="Volume pagination"></nav>

@@ -19,6 +19,8 @@
     "katex": "^0.16.21",
     "marked": "^15.0.7",
     "mermaid": "^11.6.0",
+    "n8ao": "^2.1.2",
+    "postprocessing": "^6.39.6",
     "simplex-noise": "^4.0.3",
     "three": "^0.187.0",
     "uplot": "^1.6.32"

@@ -4,142 +4,220 @@ import katex from 'katex';
 import { marked } from 'marked';
 import mermaid from 'mermaid';
 
-import md00 from '../docs/monographs/00-index.md?raw';
-import md01 from '../docs/monographs/01-biology-hive-construction.md?raw';
-import md02 from '../docs/monographs/02-robotics-swarm-construction.md?raw';
-import md03 from '../docs/monographs/03-target-object-benchmark.md?raw';
-import md04 from '../docs/monographs/04-construction-algorithms.md?raw';
-import md05 from '../docs/monographs/05-robot-hardware-mvp.md?raw';
-import md06 from '../docs/monographs/06-telemetry-and-threejs-ux.md?raw';
-import md07 from '../docs/monographs/07-oss-repos-and-resources.md?raw';
-import md08 from '../docs/monographs/08-system-architecture.md?raw';
-import md09 from '../docs/monographs/09-workpiece-actuated-assembly.md?raw';
-import md10 from '../docs/monographs/10-cranes-and-hanging-rigs.md?raw';
-import md11 from '../docs/monographs/11-elevation-trade-study-and-v2-1-architecture.md?raw';
+// Series II (Version 2 — Active Industrialized Robotic Construction Collective)
+import v2_00 from '../docs/v2-collective/00-index.md?raw';
+import v2_01 from '../docs/v2-collective/01-construction-industry-and-job-sites.md?raw';
+import v2_02 from '../docs/v2-collective/02-manufacturing-ports-and-logistics.md?raw';
+import v2_03 from '../docs/v2-collective/03-aerospace-and-newspace-construction.md?raw';
+import v2_04 from '../docs/v2-collective/04-cross-domain-alignment-and-collective-architecture.md?raw';
+import v2_05 from '../docs/v2-collective/05-system-design-and-specifications.md?raw';
+
+// Series I (Version 1 Archive — Bio-Inspired Stigmergic Swarm Construction)
+import v1_00 from '../docs/v1-swarm/00-index.md?raw';
+import v1_01 from '../docs/v1-swarm/01-biology-hive-construction.md?raw';
+import v1_02 from '../docs/v1-swarm/02-robotics-swarm-construction.md?raw';
+import v1_03 from '../docs/v1-swarm/03-target-object-benchmark.md?raw';
+import v1_04 from '../docs/v1-swarm/04-construction-algorithms.md?raw';
+import v1_05 from '../docs/v1-swarm/05-robot-hardware-mvp.md?raw';
+import v1_06 from '../docs/v1-swarm/06-telemetry-and-threejs-ux.md?raw';
+import v1_07 from '../docs/v1-swarm/07-oss-repos-and-resources.md?raw';
+import v1_08 from '../docs/v1-swarm/08-system-architecture.md?raw';
+import v1_09 from '../docs/v1-swarm/09-workpiece-actuated-assembly.md?raw';
+import v1_10 from '../docs/v1-swarm/10-cranes-and-hanging-rigs.md?raw';
+import v1_11 from '../docs/v1-swarm/11-elevation-trade-study-and-v2-1-architecture.md?raw';
+
+type SeriesVersion = 'v2' | 'v1';
 
 interface MonographEntry {
+  version: SeriesVersion;
   id: string;
-  series: 'foundations' | 'engineering' | 'elevation';
+  group: string;
   code: string;
   shortTitle: string;
   fileName: string;
   markdown: string;
 }
 
-const VOLUMES: MonographEntry[] = [
+const V2_VOLUMES: MonographEntry[] = [
   {
-    id: '00-index',
-    series: 'foundations',
+    version: 'v2',
+    id: 'v2/00-index',
+    group: 'Series II Overview',
     code: 'INDEX',
-    shortTitle: 'Master Index, Reading Map & Glossary',
+    shortTitle: 'Series II Index, Pivot & Glossary',
     fileName: '00-index.md',
-    markdown: md00,
+    markdown: v2_00,
   },
   {
-    id: '01-biology',
-    series: 'foundations',
+    version: 'v2',
+    id: 'v2/01-construction',
+    group: 'Industry Domain Research',
+    code: 'VOL. 01',
+    shortTitle: 'Real-World Construction & Job Sites',
+    fileName: '01-construction-industry-and-job-sites.md',
+    markdown: v2_01,
+  },
+  {
+    version: 'v2',
+    id: 'v2/02-manufacturing-logistics',
+    group: 'Industry Domain Research',
+    code: 'VOL. 02',
+    shortTitle: 'Factories, Steel Mills, Ports & Logistics',
+    fileName: '02-manufacturing-ports-and-logistics.md',
+    markdown: v2_02,
+  },
+  {
+    version: 'v2',
+    id: 'v2/03-aerospace-newspace',
+    group: 'Industry Domain Research',
+    code: 'VOL. 03',
+    shortTitle: 'Aerospace & NewSpace Construction',
+    fileName: '03-aerospace-and-newspace-construction.md',
+    markdown: v2_03,
+  },
+  {
+    version: 'v2',
+    id: 'v2/04-alignment-synthesis',
+    group: 'Synthesis & System Spec',
+    code: 'VOL. 04',
+    shortTitle: 'Cross-Domain Alignment & Pipeline',
+    fileName: '04-cross-domain-alignment-and-collective-architecture.md',
+    markdown: v2_04,
+  },
+  {
+    version: 'v2',
+    id: 'v2/05-system-spec',
+    group: 'Synthesis & System Spec',
+    code: 'VOL. 05',
+    shortTitle: 'System Design, Specs & 2026 3D Engine',
+    fileName: '05-system-design-and-specifications.md',
+    markdown: v2_05,
+  },
+];
+
+const V1_VOLUMES: MonographEntry[] = [
+  {
+    version: 'v1',
+    id: 'v1/00-index',
+    group: 'Foundations & Benchmark',
+    code: 'INDEX',
+    shortTitle: 'v1 Master Index & Glossary',
+    fileName: '00-index.md',
+    markdown: v1_00,
+  },
+  {
+    version: 'v1',
+    id: 'v1/01-biology',
+    group: 'Foundations & Benchmark',
     code: 'VOL. 01',
     shortTitle: 'Hive Intelligences & Building in Biology',
     fileName: '01-biology-hive-construction.md',
-    markdown: md01,
+    markdown: v1_01,
   },
   {
-    id: '02-robotics',
-    series: 'foundations',
+    version: 'v1',
+    id: 'v1/02-robotics',
+    group: 'Foundations & Benchmark',
     code: 'VOL. 02',
     shortTitle: 'Swarm Robotics Collective Construction',
     fileName: '02-robotics-swarm-construction.md',
-    markdown: md02,
+    markdown: v1_02,
   },
   {
-    id: '03-target',
-    series: 'foundations',
+    version: 'v1',
+    id: 'v1/03-target',
+    group: 'Foundations & Benchmark',
     code: 'VOL. 03',
     shortTitle: 'Target Object Trade Study: Lunar Vault',
     fileName: '03-target-object-benchmark.md',
-    markdown: md03,
+    markdown: v1_03,
   },
   {
-    id: '04-algorithms',
-    series: 'foundations',
+    version: 'v1',
+    id: 'v1/04-algorithms',
+    group: 'Foundations & Benchmark',
     code: 'VOL. 04',
     shortTitle: 'Construction Algorithms & Ablations',
     fileName: '04-construction-algorithms.md',
-    markdown: md04,
+    markdown: v1_04,
   },
   {
-    id: '05-hardware',
-    series: 'engineering',
+    version: 'v1',
+    id: 'v1/05-hardware',
+    group: 'Hardware, UX, OSS & Architecture',
     code: 'VOL. 05',
     shortTitle: 'Climbing Rover Hardware & Tabletop MVP',
     fileName: '05-robot-hardware-mvp.md',
-    markdown: md05,
+    markdown: v1_05,
   },
   {
-    id: '06-telemetry-ux',
-    series: 'engineering',
+    version: 'v1',
+    id: 'v1/06-telemetry-ux',
+    group: 'Hardware, UX, OSS & Architecture',
     code: 'VOL. 06',
     shortTitle: 'Explainable Telemetry & Three.js UX',
     fileName: '06-telemetry-and-threejs-ux.md',
-    markdown: md06,
+    markdown: v1_06,
   },
   {
-    id: '07-oss-catalog',
-    series: 'engineering',
+    version: 'v1',
+    id: 'v1/07-oss-catalog',
+    group: 'Hardware, UX, OSS & Architecture',
     code: 'VOL. 07',
     shortTitle: 'Verified OSS GitHub Repos & Resources',
     fileName: '07-oss-repos-and-resources.md',
-    markdown: md07,
+    markdown: v1_07,
   },
   {
-    id: '08-architecture',
-    series: 'engineering',
+    version: 'v1',
+    id: 'v1/08-architecture',
+    group: 'Hardware, UX, OSS & Architecture',
     code: 'VOL. 08',
-    shortTitle: 'Colonize v2 System Architecture',
+    shortTitle: 'v1.1 System Architecture',
     fileName: '08-system-architecture.md',
-    markdown: md08,
+    markdown: v1_08,
   },
   {
-    id: '09-workpiece-rigs',
-    series: 'elevation',
+    version: 'v1',
+    id: 'v1/09-workpiece-rigs',
+    group: 'Elevation Paradigms (Cranes & Rigs)',
     code: 'VOL. 09',
-    shortTitle: 'Workpiece-Actuated Rigs: Rotary, Jack-Up & Tilt-Up',
+    shortTitle: 'Workpiece-Actuated Rigs: Rotary & Jack-Up',
     fileName: '09-workpiece-actuated-assembly.md',
-    markdown: md09,
+    markdown: v1_09,
   },
   {
-    id: '10-cranes-hanging-rigs',
-    series: 'elevation',
+    version: 'v1',
+    id: 'v1/10-cranes-hanging-rigs',
+    group: 'Elevation Paradigms (Cranes & Rigs)',
     code: 'VOL. 10',
     shortTitle: 'Cranes, Hanging CDPRs & Mobile Cable Swarms',
     fileName: '10-cranes-and-hanging-rigs.md',
-    markdown: md10,
+    markdown: v1_10,
   },
   {
-    id: '11-elevation-trade-study',
-    series: 'elevation',
+    version: 'v1',
+    id: 'v1/11-elevation-trade-study',
+    group: 'Elevation Paradigms (Cranes & Rigs)',
     code: 'VOL. 11',
-    shortTitle: 'Elevation Trade Study, OSS & v2.1 Blueprint',
+    shortTitle: 'Elevation Trade Study & v1.1 Blueprint',
     fileName: '11-elevation-trade-study-and-v2-1-architecture.md',
-    markdown: md11,
+    markdown: v1_11,
   },
 ];
+
+const ALL_VOLUMES: MonographEntry[] = [...V2_VOLUMES, ...V1_VOLUMES];
 
 interface RenderedResult {
   html: string;
   diagrams: { id: string; code: string }[];
 }
 
-/**
- * Renders Markdown containing Mermaid diagrams, LaTeX display ($$...$$) and inline ($...$)
- * math safely without corrupting code fences, inline code spans, or dollar currency prices.
- */
 function renderMarkdown(rawMd: string): RenderedResult {
   const mathTokens: { key: string; tex: string; display: boolean }[] = [];
   const diagrams: { id: string; code: string }[] = [];
   const codeTokens: { key: string; raw: string }[] = [];
 
-  // 1. Extract Mermaid fenced blocks first so they render as vector SVGs
   let text = rawMd.replace(/```mermaid\s*\n([\s\S]*?)```/g, (_m, code: string) => {
     const id = `mermaid-diag-${diagrams.length}`;
     const key = `@@MERMAID_${diagrams.length}@@`;
@@ -147,7 +225,6 @@ function renderMarkdown(rawMd: string): RenderedResult {
     return `\n\n${key}\n\n`;
   });
 
-  // 2. Protect remaining fenced code blocks and inline code spans from math extraction
   text = text.replace(/```[\s\S]*?```/g, (m) => {
     const key = `@@CODEBLOCK_${codeTokens.length}@@`;
     codeTokens.push({ key, raw: m });
@@ -159,17 +236,14 @@ function renderMarkdown(rawMd: string): RenderedResult {
     return key;
   });
 
-  // 3. Extract display math blocks $$...$$
   text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex: string) => {
     const key = `@@MATHBLOCK_${mathTokens.length}@@`;
     mathTokens.push({ key, tex: tex.trim(), display: true });
     return `\n\n${key}\n\n`;
   });
 
-  // 4. Extract inline math $...$ while ignoring currency amounts like "$1.90 | **$152**"
   text = text.replace(/(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)(?<!\\)\$/g, (full, tex: string) => {
     const trimmed = tex.trim();
-    // Never match across Markdown table column separators or plain prose/currency spans
     if (
       /\s\|\s/.test(trimmed) ||
       (/^\d[\d,.]*(\s|$)/.test(trimmed) && !/[\\^_=<>]/.test(trimmed)) ||
@@ -182,14 +256,12 @@ function renderMarkdown(rawMd: string): RenderedResult {
     return key;
   });
 
-  // 5. Restore protected code spans before Markdown parsing
   for (const ct of codeTokens) {
     text = text.replace(ct.key, () => ct.raw);
   }
 
   let html = marked.parse(text, { gfm: true, breaks: false }) as string;
 
-  // 6. Inject Mermaid containers
   for (let i = 0; i < diagrams.length; i++) {
     const key = `@@MERMAID_${i}@@`;
     const box = `<div class="mermaid-block" id="${diagrams[i].id}"></div>`;
@@ -197,7 +269,6 @@ function renderMarkdown(rawMd: string): RenderedResult {
     html = html.replace(key, () => box);
   }
 
-  // 7. Inject KaTeX rendered HTML
   for (const mt of mathTokens) {
     const rendered = katex.renderToString(mt.tex, {
       displayMode: mt.display,
@@ -213,7 +284,6 @@ function renderMarkdown(rawMd: string): RenderedResult {
     }
   }
 
-  // 8. Wrap tables for horizontal responsiveness
   html = html.replace(/<table>/g, '<div class="table-scroll"><table>');
   html = html.replace(/<\/table>/g, '</table></div>');
 
@@ -231,8 +301,8 @@ async function renderMermaidDiagrams(diagrams: { id: string; code: string }[]): 
     themeVariables: isPaper
       ? {
           background: '#f1efe9',
-          primaryColor: '#e0f2fe',
-          primaryBorderColor: '#0369a1',
+          primaryColor: '#fef3c7',
+          primaryBorderColor: '#b45309',
           primaryTextColor: '#0f172a',
           secondaryColor: '#f8fafc',
           tertiaryColor: '#eef2f6',
@@ -245,8 +315,8 @@ async function renderMermaidDiagrams(diagrams: { id: string; code: string }[]): 
         }
       : {
           background: '#111927',
-          primaryColor: '#13233a',
-          primaryBorderColor: '#38bdf8',
+          primaryColor: '#17253b',
+          primaryBorderColor: '#f59e0b',
           primaryTextColor: '#e8edf5',
           secondaryColor: '#172133',
           tertiaryColor: '#0d1524',
@@ -285,30 +355,50 @@ const elArticle = document.getElementById('monograph-article')!;
 const elTocList = document.getElementById('toc-list')!;
 const elPager = document.getElementById('pager-nav')!;
 const elThemeBtn = document.getElementById('btn-theme-toggle')!;
+const elBtnV2 = document.getElementById('btn-series-v2')!;
+const elBtnV1 = document.getElementById('btn-series-v1')!;
+const elBtnJumpV2 = document.getElementById('btn-jump-v2')!;
+const elArchiveBanner = document.getElementById('archive-banner')!;
+const elTopbarTitle = document.getElementById('topbar-series-title')!;
+const elSidebarLabel = document.getElementById('sidebar-series-label')!;
+const elSidebarNoteText = document.getElementById('sidebar-note-text')!;
+const elSidebarLinks = document.getElementById('sidebar-sim-links')!;
+const elGithubDocs = document.getElementById('link-github-docs') as HTMLAnchorElement;
 
-let currentVolumeId = '00-index';
+let currentVolumeId = 'v2/00-index';
 let currentDiagrams: { id: string; code: string }[] = [];
+
+function getVolumesForVersion(ver: SeriesVersion): MonographEntry[] {
+  return ver === 'v2' ? V2_VOLUMES : V1_VOLUMES;
+}
 
 function resolveHashToVolume(): string {
   const hash = window.location.hash.replace(/^#/, '').trim();
-  const match = VOLUMES.find((v) => v.id === hash || v.fileName === hash);
-  return match ? match.id : '00-index';
+  if (!hash) return 'v2/00-index';
+  const exact = ALL_VOLUMES.find((v) => v.id === hash);
+  if (exact) return exact.id;
+  // Backward compatibility for old v1 hashes like #01-biology or #00-index
+  const legacyV1 = V1_VOLUMES.find((v) => v.id === `v1/${hash}` || v.fileName === hash);
+  if (legacyV1) return legacyV1.id;
+  return 'v2/00-index';
 }
 
-function renderSidebar(): void {
+function renderSidebar(activeVer: SeriesVersion): void {
   elVolList.innerHTML = '';
+  const list = getVolumesForVersion(activeVer);
+  const groups = Array.from(new Set(list.map((v) => v.group)));
 
-  const renderGroup = (title: string, items: MonographEntry[]) => {
+  for (const g of groups) {
     const label = document.createElement('div');
     label.className = 'sidebar-group-title';
-    label.textContent = title;
+    label.textContent = g;
     elVolList.appendChild(label);
 
-    for (const vol of items) {
+    for (const vol of list.filter((v) => v.group === g)) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `vol-btn${vol.id === currentVolumeId ? ' active' : ''}`;
-      btn.id = `nav-${vol.id}`;
+      btn.id = `nav-${vol.id.replace('/', '-')}`;
       btn.innerHTML = `
         <span class="vol-code">${vol.code}</span>
         <span class="vol-name">${vol.shortTitle}</span>
@@ -316,14 +406,33 @@ function renderSidebar(): void {
       btn.addEventListener('click', () => selectVolume(vol.id, true));
       elVolList.appendChild(btn);
     }
-  };
+  }
 
-  renderGroup('Foundations & Benchmark', VOLUMES.filter((v) => v.series === 'foundations'));
-  renderGroup('Hardware, UX, OSS & Architecture', VOLUMES.filter((v) => v.series === 'engineering'));
-  renderGroup('Elevation Paradigms (Cranes & Rigs)', VOLUMES.filter((v) => v.series === 'elevation'));
+  // Update version tabs and metadata chrome
+  elBtnV2.classList.toggle('active', activeVer === 'v2');
+  elBtnV2.setAttribute('aria-selected', String(activeVer === 'v2'));
+  elBtnV1.classList.toggle('active', activeVer === 'v1');
+  elBtnV1.setAttribute('aria-selected', String(activeVer === 'v1'));
+  elArchiveBanner.hidden = activeVer !== 'v1';
+
+  if (activeVer === 'v2') {
+    elTopbarTitle.textContent = 'Series II · Collective Monographs';
+    elSidebarLabel.textContent = 'Series II · v2 Collective';
+    elSidebarNoteText.innerHTML =
+      'Rendered directly from <code>docs/v2-collective/*.md</code> covering construction trades, ports/manufacturing, aerospace, alignment &amp; system specs.';
+    elSidebarLinks.innerHTML = `<a href="./index.html">Launch v2 Collective Sim →</a>`;
+    elGithubDocs.href = 'https://github.com/CorelliaLab/colonize/tree/main/docs/v2-collective';
+  } else {
+    elTopbarTitle.textContent = 'Series I · Bio-Swarm Archive';
+    elSidebarLabel.textContent = 'Series I · v1 Swarm Archive';
+    elSidebarNoteText.innerHTML =
+      'Archived research from <code>docs/v1-swarm/*.md</code> documenting biological stigmergy, TERMES climbers, cranes, and the Corbelled Lunar Vault.';
+    elSidebarLinks.innerHTML = `<a href="./v1/vault.html">v1.1 Corbelled Vault Sim →</a><a href="./v1/voxel.html">v1.0 Underground Voxel Sim →</a>`;
+    elGithubDocs.href = 'https://github.com/CorelliaLab/colonize/tree/main/docs/v1-swarm';
+  }
 }
 
-function buildTocAndWireLinks(): void {
+function buildTocAndWireLinks(activeVer: SeriesVersion): void {
   elTocList.innerHTML = '';
   const headings = elArticle.querySelectorAll<HTMLHeadingElement>('h2, h3');
   const seen = new Map<string, number>();
@@ -350,11 +459,19 @@ function buildTocAndWireLinks(): void {
     elTocList.appendChild(a);
   });
 
-  // Intercept relative monograph .md links to switch volumes smoothly inside the reader
+  const activeList = getVolumesForVersion(activeVer);
   elArticle.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
     const href = link.getAttribute('href') ?? '';
-    if (href.endsWith('.md')) {
-      const target = VOLUMES.find((v) => href.endsWith(v.fileName));
+    if (href.startsWith('#v1/') || href.startsWith('#v2/')) {
+      const targetId = href.slice(1);
+      if (ALL_VOLUMES.some((v) => v.id === targetId)) {
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          selectVolume(targetId, true);
+        });
+      }
+    } else if (href.endsWith('.md')) {
+      const target = activeList.find((v) => href.endsWith(v.fileName));
       if (target) {
         link.addEventListener('click', (e) => {
           e.preventDefault();
@@ -368,10 +485,11 @@ function buildTocAndWireLinks(): void {
   });
 }
 
-function renderPager(): void {
-  const idx = VOLUMES.findIndex((v) => v.id === currentVolumeId);
-  const prev = idx > 0 ? VOLUMES[idx - 1] : null;
-  const next = idx < VOLUMES.length - 1 ? VOLUMES[idx + 1] : null;
+function renderPager(activeVer: SeriesVersion): void {
+  const list = getVolumesForVersion(activeVer);
+  const idx = list.findIndex((v) => v.id === currentVolumeId);
+  const prev = idx > 0 ? list[idx - 1] : null;
+  const next = idx < list.length - 1 ? list[idx + 1] : null;
 
   elPager.innerHTML = '';
 
@@ -397,7 +515,7 @@ function renderPager(): void {
 }
 
 function selectVolume(id: string, pushHash: boolean): void {
-  const vol = VOLUMES.find((v) => v.id === id) ?? VOLUMES[0];
+  const vol = ALL_VOLUMES.find((v) => v.id === id) ?? V2_VOLUMES[0];
   currentVolumeId = vol.id;
 
   if (pushHash && window.location.hash !== `#${vol.id}`) {
@@ -407,14 +525,17 @@ function selectVolume(id: string, pushHash: boolean): void {
   const { html, diagrams } = renderMarkdown(vol.markdown);
   currentDiagrams = diagrams;
   elArticle.innerHTML = html;
-  renderSidebar();
-  buildTocAndWireLinks();
-  renderPager();
+  renderSidebar(vol.version);
+  buildTocAndWireLinks(vol.version);
+  renderPager(vol.version);
   window.scrollTo({ top: 0, behavior: 'auto' });
   void renderMermaidDiagrams(diagrams);
 }
 
-// Theme toggle (Dark Aerospace Lab <-> Light Paper Print)
+elBtnV2.addEventListener('click', () => selectVolume('v2/00-index', true));
+elBtnV1.addEventListener('click', () => selectVolume('v1/00-index', true));
+elBtnJumpV2.addEventListener('click', () => selectVolume('v2/00-index', true));
+
 elThemeBtn.addEventListener('click', () => {
   const html = document.documentElement;
   const isPaper = html.dataset.theme === 'paper';

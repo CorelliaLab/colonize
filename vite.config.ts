@@ -11,6 +11,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        v1Vault: resolve(__dirname, 'v1/vault.html'),
       },
     },
   },

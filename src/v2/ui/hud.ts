@@ -91,7 +91,7 @@ export class ColonizeHud {
       <header class="topbar hud-panel">
         <div class="topbar-left">
           <div class="brand-block">
-            <span class="brand-kicker">CORELLIALAB // COLONIZE v2.1</span>
+            <span class="brand-kicker">COLONIZE // VERSION 1.1 ARCHIVE</span>
             <span class="brand-title">Corbelled Lunar Vault Swarm</span>
           </div>
           <button type="button" class="btn primary" id="btn-play">Pause</button>
@@ -130,8 +130,9 @@ export class ColonizeHud {
         </div>
 
         <div class="topbar-right">
-          <a href="./monographs.html" class="btn primary" id="link-monographs">Monographs ↗</a>
-          <a href="./legacy.html" class="btn" title="Archived Iteration 1 underground voxel demo">v1 Archive</a>
+          <a href="../index.html" class="btn primary" title="Return to latest Colonize v2 Industrialized Collective">← v2</a>
+          <a href="../monographs.html#v1/00-index" class="btn" id="link-monographs">v1 Docs</a>
+          <a href="./voxel.html" class="btn" title="Archived v1.0 underground voxel moonbase">v1.0 Voxel</a>
           <button type="button" class="btn" id="btn-toggle-drawer">Controls</button>
         </div>
       </header>
