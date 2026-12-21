@@ -8,7 +8,7 @@
     "build": "node scripts/build_artifact.mjs && tsc --noEmit && vite build && vite build --config vite.monographs.config.ts && node scripts/assemble_pages.mjs",
     "preview": "vite preview",
     "verify": "node scripts/verify.mjs",
-    "verify:v2": "vitest run",
+    "verify:v2": "vitest run --testTimeout=30000",
     "export": "node scripts/export_warpcraft.mjs",
     "build-artifact": "node scripts/build_artifact.mjs",
     "serve": "node scripts/serve.mjs"

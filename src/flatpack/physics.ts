@@ -1,0 +1,370 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import {
+  BENCH_CENTER,
+  BENCH_DEPTH,
+  BENCH_THICKNESS,
+  BENCH_WIDTH,
+  CABINET_PANELS,
+  PANEL_MAP,
+  PLATEN_CENTER,
+  PLATEN_DEPTH,
+  PLATEN_HEIGHT,
+  PLATEN_WIDTH,
+  quatConj,
+  quatMul,
+  quatRotateVec,
+} from './cabinetSpec.ts';
+import type { DroppedScrewSnapshot, Obb3D, PanelId, Pose3D, Quat, ScrewId, Vec3 } from './types.ts';
+
+let rapierReadyPromise: Promise<void> | null = null;
+
+export async function ensureFlatpackRapierReady(): Promise<void> {
+  if (!rapierReadyPromise) {
+    rapierReadyPromise = RAPIER.init();
+  }
+  await rapierReadyPromise;
+}
+
+interface RigidPanelBody {
+  id: PanelId;
+  body: RAPIER.RigidBody;
+  collider: RAPIER.Collider;
+  size: Vec3;
+  isHeld: boolean;
+}
+
+interface RigidScrewJoint {
+  screwId: ScrewId;
+  panelA: PanelId;
+  panelB: PanelId;
+  joint: RAPIER.ImpulseJoint;
+}
+
+interface DynamicDroppedScrew {
+  id: string;
+  sourceScrewId: ScrewId;
+  body: RAPIER.RigidBody;
+  lengthM: number;
+  radiusM: number;
+}
+
+/**
+ * Real Rapier3D WASM Rigid-Body Physics World for the Flat-Pack Cabinet Cell.
+ * - Real -9.81 m/s^2 gravity, wood-on-steel & wood-on-wood friction, and contact resolution.
+ * - Fastened screws create real Rapier Fixed ImpulseJoints binding panels into rigid subassemblies.
+ * - Unfastened vertical panels released without active workholding genuinely topple under gravity!
+ * - Popped-out screws spawn as real Dynamic rigid bodies that bounce & roll across the workbench!
+ */
+export class FlatpackPhysicsWorld {
+  private world: RAPIER.World;
+  private panels = new Map<PanelId, RigidPanelBody>();
+  private joints: RigidScrewJoint[] = [];
+  private droppedScrews: DynamicDroppedScrew[] = [];
+  private adjacency = new Map<PanelId, Set<PanelId>>();
+  private dropSeq = 0;
+
+  constructor() {
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    this.world.integrationParameters.dt = 1 / 60;
+    this.world.integrationParameters.numSolverIterations = 12;
+    this.world.integrationParameters.numInternalPgsIterations = 2;
+
+    // Static workbench tabletop collider (top face strictly at BENCH_Y = 0.850)
+    const benchBody = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(BENCH_CENTER.x, BENCH_CENTER.y, BENCH_CENTER.z),
+    );
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(BENCH_WIDTH / 2, BENCH_THICKNESS / 2, BENCH_DEPTH / 2)
+        .setFriction(0.72)
+        .setRestitution(0.05),
+      benchBody,
+    );
+
+    // Raised 40mm center datum platen collider (top face strictly at ASSEMBLY_Y = 0.890)
+    const platenBody = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(PLATEN_CENTER.x, PLATEN_CENTER.y, PLATEN_CENTER.z),
+    );
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(PLATEN_WIDTH / 2, PLATEN_HEIGHT / 2, PLATEN_DEPTH / 2)
+        .setFriction(0.78)
+        .setRestitution(0.03),
+      platenBody,
+    );
+
+    // Floor safety plane at y = 0 so anything falling off the bench lands on the workshop floor
+    const floorBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.2, 0));
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(6, 0.2, 6).setFriction(0.7).setRestitution(0.08),
+      floorBody,
+    );
+
+    for (const spec of CABINET_PANELS) {
+      this.adjacency.set(spec.id, new Set());
+      const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(spec.stagingPose.pos.x, spec.stagingPose.pos.y, spec.stagingPose.pos.z)
+        .setRotation(spec.stagingPose.quat)
+        .setLinearDamping(0.35)
+        .setAngularDamping(0.45)
+        .setCanSleep(false);
+      const body = this.world.createRigidBody(bodyDesc);
+
+      // Tiny 0.4 mm chamfer margin prevents artificial edge snagging between flush panels
+      const hx = Math.max(0.004, spec.size.x * 0.5 - 0.0004);
+      const hy = Math.max(0.004, spec.size.y * 0.5 - 0.0004);
+      const hz = Math.max(0.004, spec.size.z * 0.5 - 0.0004);
+      const volume = Math.max(1e-5, spec.size.x * spec.size.y * spec.size.z);
+      const density = spec.massKg / volume;
+
+      const collider = this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+          .setDensity(density)
+          .setFriction(0.65)
+          .setRestitution(0.04),
+        body,
+      );
+
+      this.panels.set(spec.id, {
+        id: spec.id,
+        body,
+        collider,
+        size: { ...spec.size },
+        isHeld: false,
+      });
+    }
+  }
+
+  public step(dt: number): void {
+    this.world.integrationParameters.dt = Math.max(1 / 240, Math.min(1 / 30, dt));
+    this.world.step();
+  }
+
+  /** Return all panel IDs currently structurally bonded via Rapier Fixed screw joints to `rootId` */
+  public getConnectedComponent(rootId: PanelId): PanelId[] {
+    const visited = new Set<PanelId>();
+    const queue: PanelId[] = [rootId];
+    visited.add(rootId);
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      const nbrs = this.adjacency.get(curr);
+      if (!nbrs) continue;
+      for (const n of nbrs) {
+        if (!visited.has(n)) {
+          visited.add(n);
+          queue.push(n);
+        }
+      }
+    }
+    return [...visited];
+  }
+
+  public getPanelPose(id: PanelId): Pose3D {
+    const p = this.panels.get(id)!;
+    const t = p.body.translation();
+    const r = p.body.rotation();
+    return {
+      pos: { x: t.x, y: t.y, z: t.z },
+      quat: { x: r.x, y: r.y, z: r.z, w: r.w },
+    };
+  }
+
+  /** Capture current rigid offsets of all connected panels relative to a master panel before kinematic carry */
+  public captureRelativeOffsets(masterId: PanelId): Map<PanelId, Pose3D> {
+    const masterPose = this.getPanelPose(masterId);
+    const invMasterQ = quatConj(masterPose.quat);
+    const offsets = new Map<PanelId, Pose3D>();
+    for (const pid of this.getConnectedComponent(masterId)) {
+      const cp = this.getPanelPose(pid);
+      const relPos = quatRotateVec(invMasterQ, {
+        x: cp.pos.x - masterPose.pos.x,
+        y: cp.pos.y - masterPose.pos.y,
+        z: cp.pos.z - masterPose.pos.z,
+      });
+      const relQuat = quatMul(invMasterQ, cp.quat);
+      offsets.set(pid, { pos: relPos, quat: relQuat });
+    }
+    return offsets;
+  }
+
+  /** Switch a panel (and its fastened subassembly partners) to kinematic robot-grasped control */
+  public setSubassemblyKinematic(panelIds: PanelId[], kinematic: boolean): void {
+    for (const pid of panelIds) {
+      const p = this.panels.get(pid);
+      if (!p) continue;
+      p.isHeld = kinematic;
+      if (kinematic) {
+        p.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+        p.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      } else {
+        p.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+        p.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        p.body.wakeUp();
+      }
+    }
+  }
+
+  /** Move a grasped panel (or rigid multi-panel subassembly) cleanly to target pose */
+  public moveKinematicSubassembly(
+    masterPose: Pose3D,
+    relativeOffsets: Map<PanelId, Pose3D>,
+  ): void {
+    for (const [pid, rel] of relativeOffsets.entries()) {
+      const p = this.panels.get(pid);
+      if (!p) continue;
+      const worldOff = quatRotateVec(masterPose.quat, rel.pos);
+      const worldPos = {
+        x: masterPose.pos.x + worldOff.x,
+        y: masterPose.pos.y + worldOff.y,
+        z: masterPose.pos.z + worldOff.z,
+      };
+      const worldQuat = quatMul(masterPose.quat, rel.quat);
+      p.body.setNextKinematicTranslation(worldPos);
+      p.body.setNextKinematicRotation(worldQuat);
+      // Sync immediate translation/rotation too so collision queries in the same tick see exact pose
+      p.body.setTranslation(worldPos, true);
+      p.body.setRotation(worldQuat, true);
+    }
+  }
+
+  /** Apply a subtle realistic angular disturbance when releasing an unfastened vertical panel (Naive ablation!) */
+  public applySmallReleasePerturbation(panelId: PanelId, angVelX: number, angVelZ: number): void {
+    const p = this.panels.get(panelId);
+    if (!p) return;
+    p.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    p.body.setAngvel({ x: angVelX, y: 0, z: angVelZ }, true);
+    p.body.wakeUp();
+  }
+
+  /**
+   * Structurally bind two panels with a REAL Rapier Fixed ImpulseJoint when a screw seats to target torque!
+   */
+  public createScrewJoint(screwId: ScrewId, panelA: PanelId, panelB: PanelId): void {
+    const a = this.panels.get(panelA);
+    const b = this.panels.get(panelB);
+    if (!a || !b) return;
+
+    const poseA = this.getPanelPose(panelA);
+    const poseB = this.getPanelPose(panelB);
+    const invA = quatConj(poseA.quat);
+    const invB = quatConj(poseB.quat);
+
+    // Midpoint anchor in world space transformed into each body's local frame
+    const midWorld: Vec3 = {
+      x: (poseA.pos.x + poseB.pos.x) * 0.5,
+      y: (poseA.pos.y + poseB.pos.y) * 0.5,
+      z: (poseA.pos.z + poseB.pos.z) * 0.5,
+    };
+    const anchor1 = quatRotateVec(invA, {
+      x: midWorld.x - poseA.pos.x,
+      y: midWorld.y - poseA.pos.y,
+      z: midWorld.z - poseA.pos.z,
+    });
+    const anchor2 = quatRotateVec(invB, {
+      x: midWorld.x - poseB.pos.x,
+      y: midWorld.y - poseB.pos.y,
+      z: midWorld.z - poseB.pos.z,
+    });
+
+    const frame1 = invA;
+    const frame2 = invB;
+
+    const jointData = RAPIER.JointData.fixed(anchor1, frame1, anchor2, frame2);
+    const joint = this.world.createImpulseJoint(jointData, a.body, b.body, true);
+
+    this.joints.push({ screwId, panelA, panelB, joint });
+    this.adjacency.get(panelA)!.add(panelB);
+    this.adjacency.get(panelB)!.add(panelA);
+  }
+
+  /**
+   * Spawn a REAL Dynamic screw rigid body when a Screw Pop-Out fault occurs —
+   * it physically pops off the driver bit, hits the workbench, and bounces/rolls to rest!
+   */
+  public spawnPoppedScrew(
+    sourceScrewId: ScrewId,
+    pos: Vec3,
+    quat: Quat,
+    ejectVel: Vec3,
+    lengthM: number,
+    radiusM: number,
+  ): string {
+    const id = `dropped_${sourceScrewId}_${++this.dropSeq}`;
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(pos.x, pos.y, pos.z)
+        .setRotation(quat)
+        .setLinvel(ejectVel.x, ejectVel.y, ejectVel.z)
+        .setAngvel({ x: 9.5, y: -14.0, z: 11.0 })
+        .setLinearDamping(0.16)
+        .setAngularDamping(0.22),
+    );
+    this.world.createCollider(
+      RAPIER.ColliderDesc.capsule(lengthM * 0.45, Math.max(0.0045, radiusM))
+        .setDensity(7850) // steel!
+        .setFriction(0.42)
+        .setRestitution(0.36),
+      body,
+    );
+    this.droppedScrews.push({ id, sourceScrewId, body, lengthM, radiusM });
+    return id;
+  }
+
+  public getDroppedScrews(): DroppedScrewSnapshot[] {
+    return this.droppedScrews.map((ds) => {
+      const t = ds.body.translation();
+      const r = ds.body.rotation();
+      return {
+        id: ds.id,
+        sourceScrewId: ds.sourceScrewId,
+        pos: { x: t.x, y: t.y, z: t.z },
+        quat: { x: r.x, y: r.y, z: r.z, w: r.w },
+        lengthM: ds.lengthM,
+        radiusM: ds.radiusM,
+      };
+    });
+  }
+
+  public getPanelObbs(): Obb3D[] {
+    const out: Obb3D[] = [];
+    for (const [id, p] of this.panels.entries()) {
+      const pose = this.getPanelPose(id);
+      out.push({
+        id,
+        owner: 'PANEL',
+        center: pose.pos,
+        halfExtents: {
+          x: p.size.x * 0.5,
+          y: p.size.y * 0.5,
+          z: p.size.z * 0.5,
+        },
+        quat: pose.quat,
+      });
+    }
+    return out;
+  }
+
+  /** Compute angular tilt (degrees) of a panel relative to a reference quaternion */
+  public getPanelTiltDeg(id: PanelId, refQuat: Quat): number {
+    const q = this.getPanelPose(id).quat;
+    const dot = Math.abs(q.x * refQuat.x + q.y * refQuat.y + q.z * refQuat.z + q.w * refQuat.w);
+    const clamped = Math.min(1, Math.max(-1, dot));
+    return (2 * Math.acos(clamped) * 180) / Math.PI;
+  }
+
+  public getJointCount(): number {
+    return this.joints.length;
+  }
+
+  public isConnected(a: PanelId, b: PanelId): boolean {
+    return this.getConnectedComponent(a).includes(b);
+  }
+
+  public getPanelMass(id: PanelId): number {
+    return PANEL_MAP[id].massKg;
+  }
+
+  public free(): void {
+    this.world.free();
+  }
+}

@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { buildFrameFromZ, computeArmFK, mat3ToQuat, solveArmIK, vLen, vSub } from '../src/flatpack/kinematics.ts';
+import { FlatpackAssemblySimulation } from '../src/flatpack/simulation.ts';
+
+function runToCompletion(sim: FlatpackAssemblySimulation, maxSec = 140) {
+  const dt = 1 / 30;
+  const maxSteps = Math.ceil(maxSec / dt);
+  let worstViolation: { t: number; a: string; b: string; mm: number; step: string } | null = null;
+
+  for (let i = 0; i < maxSteps; i++) {
+    sim.step(dt);
+    const snap = sim.getSnapshot();
+    if (snap.collision.violations.length > 0) {
+      for (const v of snap.collision.violations) {
+        if (!worstViolation || v.clearanceMm < worstViolation.mm) {
+          const activeStep = snap.steps.find((s) => s.status === 'ACTIVE' || s.status === 'RECOVERING')?.id ?? 'NONE';
+          worstViolation = {
+            t: snap.timeSec,
+            a: v.aId,
+            b: v.bId,
+            mm: v.clearanceMm,
+            step: activeStep,
+          };
+        }
+      }
+    }
+    if (snap.metrics.missionComplete || snap.metrics.missionHaltedReason) {
+      return { snap, worstViolation };
+    }
+  }
+  return { snap: sim.getSnapshot(), worstViolation };
+}
+
+describe('Bimanual Flat-Pack Cabinet Cell — 7-DOF IK, Rapier3D Physics & Zero-Clipping Verification', () => {
+  it('T0: Analytical 7-DOF SRS IK matches FK to < 0.05 mm and < 0.001 rad across reachable workspace', () => {
+    const targets = [
+      { pos: { x: 0.22, y: 0.98, z: 0.08 }, z: { x: 0, y: -1, z: 0 } },
+      { pos: { x: 0.45, y: 1.15, z: 0.14 }, z: { x: -1, y: 0, z: 0 } },
+      { pos: { x: -0.35, y: 1.05, z: -0.10 }, z: { x: 1, y: 0, z: 0 } },
+      { pos: { x: 0.0, y: 1.08, z: -0.28 }, z: { x: 0, y: -1, z: 0 } },
+    ];
+    for (const armId of ['LEFT', 'RIGHT'] as const) {
+      for (const t of targets) {
+        const mat = buildFrameFromZ(t.z, { x: 0, y: 1, z: 0 });
+        const sol = solveArmIK(armId, t.pos, mat, 'INLINE_DRIVER', 0.45);
+        expect(sol).not.toBeNull();
+        const fk = computeArmFK(armId, sol!.q, 'INLINE_DRIVER', 0.45);
+        expect(vLen(vSub(fk.flangePose.pos, t.pos))).toBeLessThan(0.00005);
+        const qTarget = mat3ToQuat(mat);
+        const qDot = Math.abs(
+          fk.flangePose.quat.x * qTarget.x +
+            fk.flangePose.quat.y * qTarget.y +
+            fk.flangePose.quat.z * qTarget.z +
+            fk.flangePose.quat.w * qTarget.w,
+        );
+        expect(qDot).toBeGreaterThan(0.99999);
+      }
+    }
+  });
+
+  it('T1: NOMINAL subassembly build completes 16/16 screws, 16 Rapier joints, gravity-stable, ZERO clipping violations', async () => {
+    const sim = await FlatpackAssemblySimulation.create('NOMINAL');
+    const { snap, worstViolation } = runToCompletion(sim, 140);
+
+    if (worstViolation) {
+      console.error('WORST VIOLATION (NOMINAL):', worstViolation);
+    }
+    expect(snap.metrics.missionComplete).toBe(true);
+    expect(snap.metrics.screwsSeated).toBe(16);
+    expect(snap.metrics.activeRapierJoints).toBe(16);
+    expect(snap.metrics.toolSwaps).toBeGreaterThanOrEqual(7);
+    expect(snap.metrics.gravityStable).toBe(true);
+    expect(snap.metrics.collapsedPanels).toBe(0);
+    expect(snap.metrics.collisionViolations).toBe(0);
+  }, 30000);
+
+  it('T2: FULL_RECOVERY detects physical Screw Pop-Out & Cam-Out, drops real dynamic screw to bench, reloads & finishes with ZERO clipping', async () => {
+    const sim = await FlatpackAssemblySimulation.create('FULL_RECOVERY');
+    const { snap, worstViolation } = runToCompletion(sim, 160);
+
+    if (worstViolation) {
+      console.error('WORST VIOLATION (FULL_RECOVERY):', worstViolation);
+    }
+    expect(snap.metrics.missionComplete).toBe(true);
+    expect(snap.metrics.screwsSeated).toBe(16);
+    expect(snap.metrics.activeRapierJoints).toBe(16);
+    expect(snap.metrics.popOutsDetected).toBeGreaterThanOrEqual(1);
+    expect(snap.metrics.camOutsDetected).toBeGreaterThanOrEqual(1);
+    expect(snap.metrics.retriesSucceeded).toBeGreaterThanOrEqual(2);
+    expect(snap.droppedScrews.length).toBeGreaterThanOrEqual(1);
+    // Dropped dynamic screw actually fell under gravity onto the workbench (~0.855m)!
+    expect(snap.droppedScrews[0].pos.y).toBeLessThan(0.90);
+    expect(snap.droppedScrews[0].pos.y).toBeGreaterThan(0.82);
+    expect(snap.metrics.gravityStable).toBe(true);
+    expect(snap.metrics.collisionViolations).toBe(0);
+  }, 30000);
+
+  it('T3: NAIVE_COLLAPSE ablation proves unfastened vertical gable genuinely collapses under Rapier3D -9.81 m/s² gravity', async () => {
+    const sim = await FlatpackAssemblySimulation.create('NAIVE_COLLAPSE');
+    const { snap } = runToCompletion(sim, 40);
+
+    expect(snap.metrics.gravityStable).toBe(false);
+    expect(snap.metrics.collapsedPanels).toBeGreaterThanOrEqual(1);
+    expect(snap.metrics.missionHaltedReason).toMatch(/GRAVITY COLLAPSE/i);
+  }, 15000);
+
+  it('T4: INLINE_BLOCKED ablation proves 235mm Inline Driver physically interferes with shelf in 190mm lower bay & halts instead of clipping', async () => {
+    const sim = await FlatpackAssemblySimulation.create('INLINE_BLOCKED');
+    const { snap } = runToCompletion(sim, 120);
+
+    expect(snap.lastToolCheck).not.toBeNull();
+    expect(snap.lastToolCheck!.testedTool).toBe('INLINE_DRIVER');
+    expect(snap.lastToolCheck!.feasible).toBe(false);
+    expect(snap.lastToolCheck!.clearanceMm).toBeLessThan(0);
+    expect(snap.lastToolCheck!.blockedBy).toBe('shelf');
+    expect(snap.metrics.missionHaltedReason).toMatch(/INLINE_DRIVER geometrically blocked/i);
+    expect(snap.metrics.collisionViolations).toBe(0);
+  }, 30000);
+});

@@ -1,0 +1,413 @@
+import { CAMERA_PRESETS } from '../cabinetSpec.ts';
+import type { FlatpackSnapshot, SimMode, ToolId, TorqueSample, Vec3 } from '../types.ts';
+
+export interface FlatpackHudCallbacks {
+  onSelectMode: (mode: SimMode) => void;
+  onTogglePlay: () => void;
+  onSetSpeed: (mult: number) => void;
+  onReset: () => void;
+  onCameraPreset: (pos: Vec3, target: Vec3) => void;
+  onToggleOption: (
+    opt: 'showGhosts' | 'showVisionCones' | 'showCapsules' | 'followActiveTool' | 'postFx',
+    val: boolean,
+  ) => void;
+}
+
+const MODE_DEFS: { id: SimMode; label: string; tone?: 'warn' | 'danger' }[] = [
+  { id: 'FULL_RECOVERY', label: 'Full Build + Pop-Out Retry' },
+  { id: 'NOMINAL', label: 'Clean Nominal' },
+  { id: 'NAIVE_COLLAPSE', label: 'Naive Stack (Collapse)', tone: 'danger' },
+  { id: 'INLINE_BLOCKED', label: 'Inline-Only (Corner Block)', tone: 'warn' },
+];
+
+function toolBadgeHtml(tool: ToolId): string {
+  if (tool === 'INLINE_DRIVER') return `<span class="tool-chip inline">INLINE DRIVER</span>`;
+  if (tool === 'RIGHT_ANGLE_DRIVER') return `<span class="tool-chip angle">90° ANGLE DRIVER</span>`;
+  return `<span class="tool-chip">PARALLEL GRIPPER</span>`;
+}
+
+export class FlatpackHud {
+  private root: HTMLElement;
+  private cb: FlatpackHudCallbacks;
+
+  private playBtn!: HTMLButtonElement;
+  private modeBtns = new Map<SimMode, HTMLButtonElement>();
+  private speedBtns = new Map<number, HTMLButtonElement>();
+  private bannerEl!: HTMLElement;
+  private progressFillEl!: HTMLElement;
+  private progressLabelEl!: HTMLElement;
+  private armsEl!: HTMLElement;
+  private stepsEl!: HTMLElement;
+  private kpiEl!: HTMLElement;
+  private accessEl!: HTMLElement;
+  private scopeCanvas!: HTMLCanvasElement;
+  private scopeLegendEl!: HTMLElement;
+  private logEl!: HTMLElement;
+  private postFxInput!: HTMLInputElement;
+
+  constructor(root: HTMLElement, cb: FlatpackHudCallbacks) {
+    this.root = root;
+    this.cb = cb;
+    this.renderShell();
+  }
+
+  private renderShell(): void {
+    this.root.innerHTML = `
+      <div class="hud-card topbar">
+        <div class="topbar-group">
+          <div class="brand">
+            <span class="brand-kicker">CORELLIALAB // BIMANUAL ASSEMBLY PROOF</span>
+            <span class="brand-title">Flat-Pack Cabinet Cell (7-DOF + Toolbelt + Rapier3D)</span>
+          </div>
+          <div class="mode-pills" id="fp-modes"></div>
+        </div>
+        <div class="topbar-group">
+          <button class="btn primary" id="fp-play">❚❚ Pause</button>
+          <div class="seg-group" id="fp-speeds"></div>
+          <button class="btn" id="fp-reset">↺ Reset</button>
+          <a class="btn" href="./collective.html">v2 Site Overview ↗</a>
+          <a class="btn" href="./monographs.html">Monographs ↗</a>
+        </div>
+      </div>
+
+      <div class="workspace-row">
+        <div class="side-col">
+          <div class="hud-card card-section">
+            <div class="sec-header">
+              <span>Execution Status</span>
+              <span id="fp-pct">0.0% · 0.0s</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" id="fp-progress" style="width:0%"></div></div>
+            <div class="status-banner" id="fp-banner">Initializing Rapier3D physics & 7-DOF planner…</div>
+          </div>
+
+          <div class="hud-card card-section">
+            <div class="sec-header"><span>Bimanual 7-DOF Torso & Toolbelt</span></div>
+            <div id="fp-arms" style="display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+
+          <div class="hud-card card-section card-scroll" style="flex:1;">
+            <div class="sec-header"><span>Subassembly Sequence (ASP)</span></div>
+            <div id="fp-steps" style="display:flex;flex-direction:column;gap:4px;"></div>
+          </div>
+        </div>
+
+        <div class="side-col right">
+          <div class="hud-card card-section">
+            <div class="sec-header"><span>Hardware-Readiness Proof</span></div>
+            <div class="kpi-grid" id="fp-kpis"></div>
+            <div id="fp-access"></div>
+          </div>
+
+          <div class="hud-card card-section">
+            <div class="sec-header">
+              <span>Live Torque-Angle T(θ) & Fz</span>
+              <span id="fp-scope-screw">—</span>
+            </div>
+            <div class="scope-wrap">
+              <canvas class="scope-canvas" id="fp-scope" width="286" height="104"></canvas>
+              <div class="scope-legend" id="fp-scope-legend">
+                <span>T(θ) N·m</span>
+                <span>Target 3.4–4.2 N·m</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-card card-section card-scroll" style="flex:1;">
+            <div class="sec-header"><span>Closed-Loop Controller Trace</span></div>
+            <div class="event-list" id="fp-log"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-card bottombar">
+        <div class="topbar-group" id="fp-cams"></div>
+        <div class="topbar-group">
+          <label class="toggle-label"><input type="checkbox" id="opt-ghosts" checked /> Ghosts</label>
+          <label class="toggle-label"><input type="checkbox" id="opt-vision" checked /> Wrist-Cam FOV</label>
+          <label class="toggle-label"><input type="checkbox" id="opt-capsules" /> Collision Capsules</label>
+          <label class="toggle-label"><input type="checkbox" id="opt-follow" /> Follow Tool</label>
+          <label class="toggle-label"><input type="checkbox" id="opt-postfx" checked /> N8AO/FX</label>
+        </div>
+      </div>
+    `;
+
+    const modesEl = this.root.querySelector('#fp-modes')!;
+    for (const m of MODE_DEFS) {
+      const btn = document.createElement('button');
+      btn.className = `pill-btn${m.tone ? ' ' + m.tone : ''}`;
+      btn.textContent = m.label;
+      btn.addEventListener('click', () => this.cb.onSelectMode(m.id));
+      modesEl.appendChild(btn);
+      this.modeBtns.set(m.id, btn);
+    }
+
+    this.playBtn = this.root.querySelector('#fp-play') as HTMLButtonElement;
+    this.playBtn.addEventListener('click', () => this.cb.onTogglePlay());
+
+    const speedsEl = this.root.querySelector('#fp-speeds')!;
+    for (const mult of [0.5, 1, 2, 4]) {
+      const b = document.createElement('button');
+      b.className = 'seg-btn';
+      b.textContent = `${mult}×`;
+      b.addEventListener('click', () => this.cb.onSetSpeed(mult));
+      speedsEl.appendChild(b);
+      this.speedBtns.set(mult, b);
+    }
+
+    this.root.querySelector('#fp-reset')!.addEventListener('click', () => this.cb.onReset());
+
+    const camsEl = this.root.querySelector('#fp-cams')!;
+    for (const cam of CAMERA_PRESETS) {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.textContent = cam.label;
+      b.addEventListener('click', () => this.cb.onCameraPreset(cam.pos, cam.target));
+      camsEl.appendChild(b);
+    }
+
+    const bindOpt = (
+      id: string,
+      key: 'showGhosts' | 'showVisionCones' | 'showCapsules' | 'followActiveTool' | 'postFx',
+    ) => {
+      const el = this.root.querySelector(id) as HTMLInputElement;
+      el.addEventListener('change', () => this.cb.onToggleOption(key, el.checked));
+      return el;
+    };
+    bindOpt('#opt-ghosts', 'showGhosts');
+    bindOpt('#opt-vision', 'showVisionCones');
+    bindOpt('#opt-capsules', 'showCapsules');
+    bindOpt('#opt-follow', 'followActiveTool');
+    this.postFxInput = bindOpt('#opt-postfx', 'postFx');
+
+    this.bannerEl = this.root.querySelector('#fp-banner')!;
+    this.progressFillEl = this.root.querySelector('#fp-progress')!;
+    this.progressLabelEl = this.root.querySelector('#fp-pct')!;
+    this.armsEl = this.root.querySelector('#fp-arms')!;
+    this.stepsEl = this.root.querySelector('#fp-steps')!;
+    this.kpiEl = this.root.querySelector('#fp-kpis')!;
+    this.accessEl = this.root.querySelector('#fp-access')!;
+    this.scopeCanvas = this.root.querySelector('#fp-scope') as HTMLCanvasElement;
+    this.scopeLegendEl = this.root.querySelector('#fp-scope-legend')!;
+    this.logEl = this.root.querySelector('#fp-log')!;
+  }
+
+  public syncControls(opts: { playing: boolean; speed: number; mode: SimMode; postFx: boolean }): void {
+    this.playBtn.textContent = opts.playing ? '❚❚ Pause' : '▶ Play';
+    for (const [id, btn] of this.modeBtns.entries()) {
+      btn.classList.toggle('active', id === opts.mode);
+    }
+    for (const [s, btn] of this.speedBtns.entries()) {
+      btn.classList.toggle('active', s === opts.speed);
+    }
+    this.postFxInput.checked = opts.postFx;
+  }
+
+  public update(snap: FlatpackSnapshot): void {
+    const m = snap.metrics;
+    this.progressFillEl.style.width = `${m.completionPct}%`;
+    this.progressLabelEl.textContent = `${m.completionPct.toFixed(0)}% · ${snap.timeSec.toFixed(1)}s`;
+
+    // Status banner
+    if (m.missionHaltedReason) {
+      this.bannerEl.className = 'status-banner danger';
+      this.bannerEl.textContent = m.missionHaltedReason;
+    } else if (m.missionComplete) {
+      this.bannerEl.className = 'status-banner ok';
+      this.bannerEl.textContent = `CERTIFIED: 6/6 panels, ${m.screwsSeated}/${m.screwsTotal} screws, ${m.activeRapierJoints} Rapier joints, ${m.collisionViolations} collisions.`;
+    } else if (snap.activeFastenerFault !== 'NONE') {
+      this.bannerEl.className = 'status-banner warn';
+      this.bannerEl.textContent =
+        snap.activeFastenerFault === 'SCREW_POP_OUT'
+          ? `POP-OUT RECOVERY: Ejected ${snap.activeScrewId} onto bench — reloading spare M5 from waist magazine…`
+          : `CAM-OUT RECOVERY: Bit slip on ${snap.activeScrewId} — backing off for spiral re-seat (+34 N preload)…`;
+    } else {
+      this.bannerEl.className = 'status-banner';
+      const active = snap.steps.find((s) => s.status === 'ACTIVE' || s.status === 'RECOVERING');
+      this.bannerEl.textContent = active ? active.label : 'Running bimanual subassembly sequence…';
+    }
+
+    // Arm L & R cards
+    const renderArm = (arm: FlatpackSnapshot['arms']['LEFT']) => {
+      const heldText =
+        arm.holdingPanelIds.length > 0
+          ? `Holding: ${arm.holdingPanelIds.join('+')}`
+          : arm.loadedScrewId
+            ? `Bit loaded: ${arm.loadedScrewId} (${arm.spindleRpm.toFixed(0)} RPM)`
+            : arm.wristCam.active
+              ? `Wrist-Cam: ${arm.wristCam.status} (±${arm.wristCam.errorMm}mm)`
+              : 'Free / Transit';
+      return `
+        <div class="arm-box">
+          <div class="arm-top">
+            <span class="arm-name ${arm.armId === 'LEFT' ? 'left' : 'right'}">ARM ${arm.armId}</span>
+            ${toolBadgeHtml(arm.activeTool)}
+          </div>
+          <div class="arm-action">${arm.actionLabel}</div>
+          <div class="kpi-sub">${heldText}</div>
+        </div>
+      `;
+    };
+    this.armsEl.innerHTML = renderArm(snap.arms.LEFT) + renderArm(snap.arms.RIGHT);
+
+    // Steps list
+    this.stepsEl.innerHTML = snap.steps
+      .map((s) => {
+        const icon =
+          s.status === 'DONE'
+            ? '✓'
+            : s.status === 'ACTIVE'
+              ? '●'
+              : s.status === 'RECOVERING'
+                ? '↻'
+                : s.status === 'FAILED'
+                  ? '✕'
+                  : '·';
+        return `
+          <div class="step-item ${s.status}">
+            <div class="step-dot">${icon}</div>
+            <div>
+              <div class="step-title">${s.label}</div>
+              <div class="step-detail">${s.detail}</div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    // Proof KPIs
+    const clipOk = m.collisionViolations === 0;
+    const gravOk = m.gravityStable;
+    this.kpiEl.innerHTML = `
+      <div class="kpi-tile ${clipOk ? 'ok' : 'danger'}">
+        <div class="kpi-label">Zero-Clipping Check</div>
+        <div class="kpi-value">${m.collisionViolations} Violations</div>
+        <div class="kpi-sub">Clearance: ${m.minClearanceMm >= 0 ? '+' : ''}${m.minClearanceMm.toFixed(1)} mm</div>
+      </div>
+      <div class="kpi-tile ${gravOk ? 'ok' : 'danger'}">
+        <div class="kpi-label">Rapier3D Gravity</div>
+        <div class="kpi-value">${gravOk ? 'STABLE' : 'COLLAPSED'}</div>
+        <div class="kpi-sub">${m.activeRapierJoints} Fixed Screw Joints</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">Fasteners Seated</div>
+        <div class="kpi-value">${m.screwsSeated} / ${m.screwsTotal}</div>
+        <div class="kpi-sub">Toolbelt Swaps: ${m.toolSwaps}</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">Fault Recovery</div>
+        <div class="kpi-value">${m.retriesSucceeded} Retries OK</div>
+        <div class="kpi-sub">Pop: ${m.popOutsDetected} · Cam: ${m.camOutsDetected}</div>
+      </div>
+    `;
+
+    // Interior corner tool access proof badge
+    if (snap.lastToolCheck) {
+      const tc = snap.lastToolCheck;
+      this.accessEl.innerHTML = `
+        <div class="status-banner ${tc.feasible ? 'ok' : 'danger'}" style="font-size:10.5px;">
+          Corner Check (${tc.screwId}): ${tc.testedTool} → ${
+            tc.feasible
+              ? `CLEAR (+${tc.clearanceMm.toFixed(1)} mm)`
+              : `BLOCKED (${tc.clearanceMm.toFixed(1)} mm vs ${tc.blockedBy})`
+          }
+        </div>
+      `;
+    } else {
+      this.accessEl.innerHTML = '';
+    }
+
+    // Torque-Angle Oscilloscope
+    const screwLabel = this.root.querySelector('#fp-scope-screw')!;
+    screwLabel.textContent = snap.activeScrewId ? `${snap.activeScrewId} (${snap.activeFastenerFault === 'NONE' ? 'OK' : snap.activeFastenerFault})` : 'IDLE';
+    this.drawTorqueScope(snap.torqueTrace);
+
+    // Event log
+    this.logEl.innerHTML = snap.eventLog
+      .slice(0, 18)
+      .map(
+        (e) =>
+          `<div class="event-row ${e.level}"><span class="event-time">[${e.timeSec.toFixed(1)}s]</span><strong>${e.source}:</strong> ${e.message}</div>`,
+      )
+      .join('');
+  }
+
+  private drawTorqueScope(samples: TorqueSample[]): void {
+    const ctx = this.scopeCanvas.getContext('2d');
+    if (!ctx) return;
+    const w = this.scopeCanvas.width;
+    const h = this.scopeCanvas.height;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#060a12';
+    ctx.fillRect(0, 0, w, h);
+
+    // Grid lines
+    ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 4; i++) {
+      const y = h - (i / 5) * h;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    // Green target torque seating band (3.4 .. 4.4 N·m out of 5.0 N·m full scale)
+    const yTop = h - (4.4 / 5.0) * h;
+    const yBot = h - (3.4 / 5.0) * h;
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+    ctx.fillRect(0, yTop, w, yBot - yTop);
+
+    if (samples.length === 0) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.fillText('Awaiting DC nutrunner rundown…', 12, h / 2 + 3);
+      this.scopeLegendEl.innerHTML = `<span>T(θ) N·m</span><span>Target 3.4–4.2 N·m</span>`;
+      return;
+    }
+
+    // Plot Axial Force Fz (0..50 N) as subtle dashed amber curve
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    samples.forEach((pt, idx) => {
+      const x = (pt.angleDeg / 1440) * (w - 12) + 6;
+      const y = h - (Math.min(50, pt.axialForceN) / 50) * (h - 10) - 5;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Plot Torque T(θ) (0..5 N·m) as crisp bright cyan curve
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    samples.forEach((pt, idx) => {
+      const x = (pt.angleDeg / 1440) * (w - 12) + 6;
+      const y = h - (Math.min(5.0, pt.torqueNm) / 5.0) * (h - 10) - 5;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Mark fault points (Pop-Out / Cam-Out) with red rings!
+    for (const pt of samples) {
+      if (pt.fault !== 'NONE') {
+        const x = (pt.angleDeg / 1440) * (w - 12) + 6;
+        const y = h - (Math.min(5.0, pt.torqueNm) / 5.0) * (h - 10) - 5;
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const last = samples[samples.length - 1];
+    this.scopeLegendEl.innerHTML = `
+      <span style="color:#38bdf8">T: ${last.torqueNm.toFixed(2)} N·m</span>
+      <span style="color:#f59e0b">Fz: ${last.axialForceN.toFixed(1)} N</span>
+      <span>θ: ${last.angleDeg.toFixed(0)}°</span>
+    `;
+  }
+}

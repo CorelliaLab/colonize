@@ -100,7 +100,8 @@ export class CollectiveHud {
         </div>
 
         <div class="topbar-right">
-          <a href="./monographs.html" class="btn primary" id="link-monographs">Series II Monographs ↗</a>
+          <a href="./index.html" class="btn primary">← Flat-Pack 7-DOF Cell</a>
+          <a href="./monographs.html" class="btn" id="link-monographs">Series II Monographs ↗</a>
           <details class="version-menu">
             <summary class="btn archive-btn">v1 Archive ▾</summary>
             <div class="version-dropdown hud-panel">

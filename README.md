@@ -1,6 +1,11 @@
-# Colonize v2 — Industrialized Robotic Construction Collective
+# Colonize — Bimanual 7-DOF Robotic Flat-Pack Assembly & Construction Collective
 
-- **Live 3D Simulator (Colonize v2.0 — Three.js r187 + N8AO + Postprocessing):** https://corellialab.github.io/colonize/
+- **Primary Simulator — Bimanual 7-DOF Flat-Pack Cabinet Assembly Cell (Rapier3D + Toolbelt + Zero-Clipping Verification):** https://corellialab.github.io/colonize/
+  - Real Rapier3D `-9.81 m/s²` rigid-body gravity & dynamic `Fixed` screw joints across 6 cabinet panels and 16 screws
+  - Single bimanual 7-DOF SRS torso robot with waist toolbelt (`Parallel Gripper ↔ Inline DC Nutrunner ↔ 90° Right-Angle Corner Driver` + Auto-Feed Screw Magazine)
+  - Continuous 3D capsule-OBB & inter-arm collision checking (`0` clipping violations verified headlessly by Vitest)
+  - 4 interactive engineering modes: **Full Build + Pop-Out/Cam-Out Retry**, **Clean Nominal**, **Naive Stack (Gravity Collapse Ablation)**, and **Inline-Only (190 mm Corner Clearance Block)**
+- **v2.0 Site Overview (5 Dynamic-Range Construction Collective Builds):** https://corellialab.github.io/colonize/collective.html
 - **Research Monographs (Series II Collective + Series I v1 Archive):** https://corellialab.github.io/colonize/monographs.html
 - **Version 1 Archive (Bio-Inspired Stigmergic Swarm Era):**
   - **v1.1 Corbelled Lunar Vault Swarm (Rapier3D + LSMS Crane / 8-Cable CDPR):** https://corellialab.github.io/colonize/v1/vault.html
