@@ -166,4 +166,143 @@ describe('Bimanual Flat-Pack Cabinet Cell — 7-DOF IK, Rapier3D Physics & Zero-
     expect(finalGaps.S11).toBeLessThanOrEqual(0.5);
     expect(finalGaps.S12).toBeLessThanOrEqual(0.5);
   }, 30000);
+
+  it('T6: Live external disturbances (panel scramble, held recoil, carcass shove, screw knock & cabinet shove) recover closed-loop with 0 clipping & flush seams', async () => {
+    const sim = await FlatpackAssemblySimulation.create('NOMINAL');
+    const dt = 1 / 60;
+
+    let didScrambleTop = false;
+    let didBumpHeld = false;
+    let didScrambleBase = false;
+    let didShoveCarcass = false;
+    let didScrambleSubB = false;
+    let didKnockScrew = false;
+
+    const observedKinds = new Set<string>();
+    let basePosBeforeShove = { x: 0, z: 0 };
+    let basePosAfterReclamp = { x: 0, z: 0 };
+    let checkedPostShove = false;
+
+    for (let i = 0; i < 60 * 195; i++) {
+      sim.step(dt);
+      const s = sim.getSnapshot();
+      if (s.activeDisturbance) observedKinds.add(s.activeDisturbance.kind);
+
+      // 1. Scramble `top` right as Arm R starts approaching it
+      if (!didScrambleTop && s.timeSec >= 0.25) {
+        didScrambleTop = true;
+        const r = sim.scrambleNextPanel();
+        expect(r.ok).toBe(true);
+        expect(r.panelId).toBe('top');
+      }
+
+      // 2. Bump held `side_r` mid-carry -> compliant impedance recoil
+      if (!didBumpHeld && s.timeSec >= 4.2 && s.arms.RIGHT.holdingPanelIds.includes('side_r')) {
+        didBumpHeld = true;
+        const r = sim.bumpWorkpiece();
+        expect(r.ok).toBe(true);
+        expect(r.kind).toBe('HELD_IMPEDANCE');
+      }
+
+      // 3. Scramble `base` on Left Kitting Stack right after Sub-B is parked
+      if (!didScrambleBase && s.steps[1]?.status === 'DONE') {
+        didScrambleBase = true;
+        const r = sim.scrambleNextPanel();
+        expect(r.ok).toBe(true);
+        expect(r.panelId).toBe('base');
+      }
+
+      let justShoved = false;
+      // 4. Shove clamped Sub-A carcass on platen once S06 is seated & both arms free -> Head Stereo re-localizes!
+      if (
+        !didShoveCarcass &&
+        s.metrics.screwsSeated >= 6 &&
+        s.platenClampsEngaged &&
+        s.arms.LEFT.holdingPanelIds.length === 0 &&
+        s.arms.RIGHT.holdingPanelIds.length === 0
+      ) {
+        didShoveCarcass = true;
+        justShoved = true;
+        const baseP = s.panels.find((p) => p.id === 'base')!;
+        basePosBeforeShove = { x: baseP.pos.x, z: baseP.pos.z };
+        const r = sim.bumpWorkpiece();
+        expect(r.ok).toBe(true);
+        expect(r.kind).toBe('CARCASS_SHOVE');
+      }
+
+      if (
+        didShoveCarcass &&
+        !justShoved &&
+        !checkedPostShove &&
+        s.platenClampsEngaged &&
+        s.headCam.status === 'VERIFIED'
+      ) {
+        checkedPostShove = true;
+        const baseP = s.panels.find((p) => p.id === 'base')!;
+        basePosAfterReclamp = { x: baseP.pos.x, z: baseP.pos.z };
+      }
+
+      // 5. Scramble parked Sub-B right before marriage pickup (Step 4 done)
+      if (!didScrambleSubB && checkedPostShove && s.steps[3]?.status === 'DONE') {
+        didScrambleSubB = true;
+        const r = sim.scrambleNextPanel();
+        expect(r.ok).toBe(true);
+      }
+
+      // 6. Knock an active screw mid-rundown in NOMINAL mode -> physical popped screw + magazine reload!
+      if (!didKnockScrew && s.metrics.screwsSeated >= 8 && s.arms.RIGHT.driverStatus === 'DRIVING') {
+        didKnockScrew = true;
+        const r = sim.knockActiveScrew();
+        expect(r.ok).toBe(true);
+        expect(r.armed).toBe(false);
+      }
+
+      if (s.metrics.missionComplete || s.metrics.missionHaltedReason) break;
+    }
+
+    const preFinal = sim.getSnapshot();
+    expect(preFinal.metrics.missionHaltedReason).toBeNull();
+    expect(preFinal.metrics.missionComplete).toBe(true);
+    expect(preFinal.metrics.screwsSeated).toBe(16);
+    expect(preFinal.metrics.activeRapierJoints).toBe(16);
+    expect(preFinal.metrics.invalidGrasps).toBe(0);
+    expect(preFinal.metrics.collisionViolations).toBe(0);
+    expect(preFinal.metrics.popOutsDetected).toBeGreaterThanOrEqual(1);
+    expect(preFinal.droppedScrews.length).toBeGreaterThanOrEqual(1);
+    expect(preFinal.metrics.disturbancesInjected).toBeGreaterThanOrEqual(6);
+    expect(preFinal.metrics.disturbancesRecovered).toBeGreaterThanOrEqual(6);
+
+    // Confirm the carcass genuinely shifted on the platen and downstream poses adapted cleanly!
+    const carcassShiftMm =
+      Math.hypot(basePosAfterReclamp.x - basePosBeforeShove.x, basePosAfterReclamp.z - basePosBeforeShove.z) * 1000;
+    expect(carcassShiftMm).toBeGreaterThan(3.0);
+
+    // 7. Shove the finished 100% unclamped cabinet across the platen & verify all 16 Rapier joints hold solid!
+    const baseBeforeFinalShove = preFinal.panels.find((p) => p.id === 'base')!.pos;
+    const shoveRes = sim.bumpWorkpiece();
+    expect(shoveRes.ok).toBe(true);
+    expect(shoveRes.kind).toBe('FINISHED_CABINET_SHOVE');
+    for (let i = 0; i < 60; i++) {
+      sim.step(dt);
+    }
+
+    const postFinal = sim.getSnapshot();
+    const baseAfterFinalShove = postFinal.panels.find((p) => p.id === 'base')!.pos;
+    const finalSlideMm =
+      Math.hypot(baseAfterFinalShove.x - baseBeforeFinalShove.x, baseAfterFinalShove.z - baseBeforeFinalShove.z) *
+      1000;
+    expect(finalSlideMm).toBeGreaterThan(10.0);
+    expect(postFinal.metrics.gravityStable).toBe(true);
+    expect(postFinal.metrics.collapsedPanels).toBe(0);
+    expect(postFinal.metrics.collisionViolations).toBe(0);
+
+    const finalGaps = sim.measureAllScrewSeamGaps();
+    for (const [sid, gap] of Object.entries(finalGaps)) {
+      expect(gap, `Final post-shove seam gap on ${sid} exceeded 1.5mm`).toBeLessThanOrEqual(1.5);
+    }
+    expect(observedKinds.has('STAGED_SCRAMBLE')).toBe(true);
+    expect(observedKinds.has('HELD_IMPEDANCE')).toBe(true);
+    expect(observedKinds.has('CARCASS_SHOVE')).toBe(true);
+    expect(observedKinds.has('SCREW_KNOCK')).toBe(true);
+  }, 45000);
 });

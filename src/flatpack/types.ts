@@ -331,6 +331,22 @@ export interface CameraPreset {
   target: Vec3;
 }
 
+export interface DisturbanceVisual {
+  id: number;
+  kind:
+    | 'STAGED_SCRAMBLE'
+    | 'CARCASS_SHOVE'
+    | 'HELD_IMPEDANCE'
+    | 'SCREW_KNOCK'
+    | 'FINISHED_CABINET_SHOVE';
+  panelId: PanelId;
+  point: Vec3;
+  dir: Vec3;
+  magnitudeN: number;
+  timeSec: number;
+  expiresSec: number;
+}
+
 export interface FlatpackMetrics {
   completionPct: number;
   screwsSeated: number;
@@ -340,6 +356,9 @@ export interface FlatpackMetrics {
   camOutsDetected: number;
   seamFaultsRecovered: number;
   retriesSucceeded: number;
+  /** User-injected external disturbances & autonomous recoveries completed */
+  disturbancesInjected: number;
+  disturbancesRecovered: number;
   activeRapierJoints: number;
   minClearanceMm: number;
   minClearanceEverMm: number;
@@ -364,7 +383,7 @@ export interface FlatpackSnapshot {
     LEFT: ArmSnapshot;
     RIGHT: ArmSnapshot;
   };
-  /** Head stereo camera state (active during Rotate-to-Verify subassembly passes!) */
+  /** Head stereo camera state (active during Rotate-to-Verify & disturbance re-localization!) */
   headCam: HeadCamState;
   /** True when pneumatic datum clamps on the center platen are actively locking the workpiece */
   platenClampsEngaged: boolean;
@@ -378,6 +397,10 @@ export interface FlatpackSnapshot {
   lastToolCheck: ToolAccessCheck | null;
   lastSeamCheck: SeamCheckResult | null;
   seamChecks: SeamCheckResult[];
+  /** Most recent user-injected external disturbance for crisp 3D force-vector telemetry */
+  activeDisturbance: DisturbanceVisual | null;
+  /** True when a user-triggered screw pop-out is armed for the next rundown */
+  manualScrewFaultArmed: boolean;
   /** Rolling torque-angle curve for the active / most recent screwdriving cycle */
   torqueTrace: TorqueSample[];
   activeScrewId: ScrewId | null;

@@ -54,6 +54,36 @@ async function bootstrap(): Promise<void> {
       sceneMgr.setOptions({ [opt]: val });
       if (opt === 'postFx') syncControls();
     },
+    onBumpWorkpiece() {
+      sim.bumpWorkpiece();
+      playing = true;
+      syncControls();
+      hud.update(sim.getSnapshot());
+    },
+    onScrambleNextPanel() {
+      sim.scrambleNextPanel();
+      playing = true;
+      syncControls();
+      hud.update(sim.getSnapshot());
+    },
+    onKnockScrew() {
+      sim.knockActiveScrew();
+      playing = true;
+      syncControls();
+      hud.update(sim.getSnapshot());
+    },
+    onToggleBumpMode() {
+      sceneMgr.setBumpMode(!sceneMgr.getBumpMode());
+      syncControls();
+    },
+  });
+
+  // Direct 3D Shift+Click (or Click-to-Bump mode) panel shoving!
+  sceneMgr.setBumpClickHandler((panelId, dirWorld, hitPoint) => {
+    sim.bumpWorkpiece(panelId, dirWorld, hitPoint);
+    playing = true;
+    syncControls();
+    hud.update(sim.getSnapshot());
   });
 
   const syncControls = () => {
@@ -62,21 +92,38 @@ async function bootstrap(): Promise<void> {
       speed: speedMult,
       mode: sim.getMode(),
       postFx: sceneMgr.getPostFxEnabled(),
+      bumpMode: sceneMgr.getBumpMode(),
     });
   };
   syncControls();
 
-  // Keyboard shortcuts for smooth demos (Space = Play/Pause, R = Reset, 1-5 = Camera presets)
+  // Keyboard shortcuts for smooth demos (Space = Play/Pause, R = Reset, B/S/K = Disturbances, 1-6 = Camera presets)
   window.addEventListener('keydown', (ev) => {
     if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return;
+    const k = ev.key.toLowerCase();
     if (ev.code === 'Space') {
       ev.preventDefault();
       playing = !playing;
       syncControls();
-    } else if (ev.key.toLowerCase() === 'r') {
+    } else if (k === 'r') {
       sim.reset(sim.getMode());
       playing = true;
       syncControls();
+    } else if (k === 'b') {
+      sim.bumpWorkpiece();
+      playing = true;
+      syncControls();
+      hud.update(sim.getSnapshot());
+    } else if (k === 's') {
+      sim.scrambleNextPanel();
+      playing = true;
+      syncControls();
+      hud.update(sim.getSnapshot());
+    } else if (k === 'k') {
+      sim.knockActiveScrew();
+      playing = true;
+      syncControls();
+      hud.update(sim.getSnapshot());
     } else if (ev.key >= '1' && ev.key <= '6') {
       const preset = CAMERA_PRESETS[Number(ev.key) - 1];
       if (preset) sceneMgr.setCameraPreset(preset.pos, preset.target, true);

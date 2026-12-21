@@ -442,12 +442,136 @@ export class FlatpackPhysicsWorld {
     return out;
   }
 
-  /** Compute angular tilt (degrees) of a panel relative to a reference quaternion */
+  /** Compute gravitational tip-over tilt (degrees) of a panel relative to its expected upright orientation (invariant to flat horizontal yaw spin!) */
   public getPanelTiltDeg(id: PanelId, refQuat: Quat): number {
     const q = this.getPanelPose(id).quat;
-    const dot = Math.abs(q.x * refQuat.x + q.y * refQuat.y + q.z * refQuat.z + q.w * refQuat.w);
-    const clamped = Math.min(1, Math.max(-1, dot));
-    return (2 * Math.acos(clamped) * 180) / Math.PI;
+    const expectedLocalUp = quatRotateVec(quatConj(refQuat), { x: 0, y: 1, z: 0 });
+    const liveUp = quatRotateVec(q, expectedLocalUp);
+    const cosAngle = Math.min(1, Math.max(-1, liveUp.y));
+    return (Math.acos(cosAngle) * 180) / Math.PI;
+  }
+
+  /** Extract horizontal world-Y yaw angle (radians) of a panel relative to `refQuat` */
+  public getPanelYawRad(id: PanelId, refQuat: Quat): number {
+    const q = this.getPanelPose(id).quat;
+    const dQuat = quatMul(q, quatConj(refQuat));
+    const fwd = quatRotateVec(dQuat, { x: 0, y: 0, z: 1 });
+    return Math.atan2(fwd.x, fwd.z);
+  }
+
+  /** Dampen angular velocity of a connected component if its yaw exceeds `maxAbsYawRad` */
+  public dampComponentYawIfExceeded(rootId: PanelId, refQuat: Quat, maxAbsYawRad: number): void {
+    const yaw = this.getPanelYawRad(rootId, refQuat);
+    if (Math.abs(yaw) < maxAbsYawRad) return;
+    const comp = this.getConnectedComponent(rootId);
+    for (const pid of comp) {
+      const bp = this.panels.get(pid);
+      if (!bp || bp.isHeld) continue;
+      const av = bp.body.angvel();
+      if ((yaw > 0 && av.y > 0) || (yaw < 0 && av.y < 0)) {
+        bp.body.setAngvel({ x: av.x * 0.5, y: -av.y * 0.1, z: av.z * 0.5 }, true);
+      }
+    }
+  }
+
+  public getPlatenClampedPanel(): PanelId | null {
+    return this.platenClampedPanel;
+  }
+
+  public getPanelVelocity(id: PanelId): { linSpeed: number; angSpeed: number } {
+    const p = this.panels.get(id);
+    if (!p) return { linSpeed: 0, angSpeed: 0 };
+    const lv = p.body.linvel();
+    const av = p.body.angvel();
+    return {
+      linSpeed: Math.hypot(lv.x, lv.y, lv.z),
+      angSpeed: Math.hypot(av.x, av.y, av.z),
+    };
+  }
+
+  /**
+   * Apply a physically consistent rigid-body impulse to `panelId` and all panels structurally
+   * bolted to it via Rapier Fixed joints so multi-panel assemblies slide & yaw as one solid unit!
+   */
+  public applyComponentImpulse(panelId: PanelId, velDelta: Vec3, angVelDelta: Vec3): void {
+    const comp = this.getConnectedComponent(panelId);
+    const bodies = comp
+      .map((pid) => this.panels.get(pid))
+      .filter((p): p is RigidPanelBody => Boolean(p && !p.isHeld));
+    if (bodies.length === 0) return;
+
+    // Compute rigid-body centroid so angular impulse rotates cleanly without straining Fixed joints!
+    let cx = 0;
+    let cy = 0;
+    let cz = 0;
+    for (const b of bodies) {
+      const t = b.body.translation();
+      cx += t.x;
+      cy += t.y;
+      cz += t.z;
+    }
+    cx /= bodies.length;
+    cy /= bodies.length;
+    cz /= bodies.length;
+
+    for (const b of bodies) {
+      b.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+      const t = b.body.translation();
+      const rx = t.x - cx;
+      const ry = t.y - cy;
+      const rz = t.z - cz;
+      // v_i = velDelta + angVelDelta x r_i
+      const lv = b.body.linvel();
+      const av = b.body.angvel();
+      const vx = lv.x + velDelta.x + (angVelDelta.y * rz - angVelDelta.z * ry);
+      const vy = lv.y + velDelta.y + (angVelDelta.z * rx - angVelDelta.x * rz);
+      const vz = lv.z + velDelta.z + (angVelDelta.x * ry - angVelDelta.y * rx);
+      b.body.setLinvel({ x: vx, y: vy, z: vz }, true);
+      b.body.setAngvel(
+        {
+          x: av.x + angVelDelta.x,
+          y: av.y + angVelDelta.y,
+          z: av.z + angVelDelta.z,
+        },
+        true,
+      );
+      b.body.wakeUp();
+    }
+  }
+
+  /**
+   * Soft virtual workbench curb for bumped dynamic panels so repeated user shoves slide & spin
+   * realistically inside the robot's 1.18m kinematic reach envelope rather than falling off the table.
+   */
+  public clampComponentToBounds(
+    rootId: PanelId,
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+  ): void {
+    const p = this.panels.get(rootId);
+    if (!p || p.isHeld) return;
+    const t = p.body.translation();
+    const clampedX = Math.max(bounds.minX, Math.min(bounds.maxX, t.x));
+    const clampedZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, t.z));
+    const dx = clampedX - t.x;
+    const dz = clampedZ - t.z;
+    if (Math.abs(dx) < 1e-5 && Math.abs(dz) < 1e-5) return;
+
+    const comp = this.getConnectedComponent(rootId);
+    for (const pid of comp) {
+      const bp = this.panels.get(pid);
+      if (!bp) continue;
+      const bt = bp.body.translation();
+      const lv = bp.body.linvel();
+      bp.body.setTranslation({ x: bt.x + dx, y: bt.y, z: bt.z + dz }, true);
+      bp.body.setLinvel(
+        {
+          x: dx !== 0 ? -lv.x * 0.15 : lv.x,
+          y: lv.y,
+          z: dz !== 0 ? -lv.z * 0.15 : lv.z,
+        },
+        true,
+      );
+    }
   }
 
   public getJointCount(): number {

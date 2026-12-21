@@ -11,6 +11,10 @@ export interface FlatpackHudCallbacks {
     opt: 'showGhosts' | 'showVisionCones' | 'showCapsules' | 'followActiveTool' | 'postFx',
     val: boolean,
   ) => void;
+  onBumpWorkpiece: () => void;
+  onScrambleNextPanel: () => void;
+  onKnockScrew: () => void;
+  onToggleBumpMode: () => void;
 }
 
 const MODE_DEFS: { id: SimMode; label: string; tone?: 'warn' | 'danger' }[] = [
@@ -31,6 +35,8 @@ export class FlatpackHud {
   private cb: FlatpackHudCallbacks;
 
   private playBtn!: HTMLButtonElement;
+  private knockBtn!: HTMLButtonElement;
+  private clickBumpBtn!: HTMLButtonElement;
   private modeBtns = new Map<SimMode, HTMLButtonElement>();
   private speedBtns = new Map<number, HTMLButtonElement>();
   private bannerEl!: HTMLElement;
@@ -89,6 +95,17 @@ export class FlatpackHud {
           <div class="hud-card card-section card-scroll" style="flex:1;">
             <div class="sec-header"><span>Subassembly Sequence (ASP)</span></div>
             <div id="fp-steps" style="display:flex;flex-direction:column;gap:4px;"></div>
+          </div>
+        </div>
+
+        <div class="center-col">
+          <div class="hud-card disturbance-dock">
+            <span class="disturb-label">LIVE DISTURBANCES</span>
+            <button class="btn disturb" id="fp-bump" title="Shove held panel, clamped carcass, or finished cabinet (Hotkey: B)">⚡ Bump Workpiece</button>
+            <button class="btn disturb" id="fp-scramble" title="Slide & spin next staged panel for AprilTag visual servoing (Hotkey: S)">⚡ Scramble Panel</button>
+            <button class="btn disturb" id="fp-knock" title="Pop active screw off driver bit mid-rundown or arm next screw (Hotkey: K)">⚡ Knock Screw</button>
+            <button class="btn disturb-toggle" id="fp-click-bump" title="Click any 3D panel directly to shove it (or hold Shift+Click anytime)">🎯 Click-to-Bump</button>
+            <span class="disturb-hint">Shift+Click any panel</span>
           </div>
         </div>
 
@@ -157,6 +174,13 @@ export class FlatpackHud {
 
     this.root.querySelector('#fp-reset')!.addEventListener('click', () => this.cb.onReset());
 
+    this.root.querySelector('#fp-bump')!.addEventListener('click', () => this.cb.onBumpWorkpiece());
+    this.root.querySelector('#fp-scramble')!.addEventListener('click', () => this.cb.onScrambleNextPanel());
+    this.knockBtn = this.root.querySelector('#fp-knock') as HTMLButtonElement;
+    this.knockBtn.addEventListener('click', () => this.cb.onKnockScrew());
+    this.clickBumpBtn = this.root.querySelector('#fp-click-bump') as HTMLButtonElement;
+    this.clickBumpBtn.addEventListener('click', () => this.cb.onToggleBumpMode());
+
     const camsEl = this.root.querySelector('#fp-cams')!;
     for (const cam of CAMERA_PRESETS) {
       const b = document.createElement('button');
@@ -192,7 +216,13 @@ export class FlatpackHud {
     this.logEl = this.root.querySelector('#fp-log')!;
   }
 
-  public syncControls(opts: { playing: boolean; speed: number; mode: SimMode; postFx: boolean }): void {
+  public syncControls(opts: {
+    playing: boolean;
+    speed: number;
+    mode: SimMode;
+    postFx: boolean;
+    bumpMode: boolean;
+  }): void {
     this.playBtn.textContent = opts.playing ? '❚❚ Pause' : '▶ Play';
     for (const [id, btn] of this.modeBtns.entries()) {
       btn.classList.toggle('active', id === opts.mode);
@@ -201,6 +231,8 @@ export class FlatpackHud {
       btn.classList.toggle('active', s === opts.speed);
     }
     this.postFxInput.checked = opts.postFx;
+    this.clickBumpBtn.classList.toggle('active', opts.bumpMode);
+    this.clickBumpBtn.textContent = opts.bumpMode ? '🎯 Click-to-Bump ON' : '🎯 Click-to-Bump';
   }
 
   public update(snap: FlatpackSnapshot): void {
@@ -208,10 +240,29 @@ export class FlatpackHud {
     this.progressFillEl.style.width = `${m.completionPct}%`;
     this.progressLabelEl.textContent = `${m.completionPct.toFixed(0)}% · ${snap.timeSec.toFixed(1)}s`;
 
+    // Sync armed Screw Knock indicator
+    this.knockBtn.classList.toggle('armed', snap.manualScrewFaultArmed);
+    this.knockBtn.textContent = snap.manualScrewFaultArmed ? '⚡ Knock Armed!' : '⚡ Knock Screw';
+    this.knockBtn.disabled = Boolean(m.missionComplete || m.missionHaltedReason);
+
     // Status banner
     if (m.missionHaltedReason) {
       this.bannerEl.className = 'status-banner danger';
       this.bannerEl.textContent = m.missionHaltedReason;
+    } else if (snap.activeDisturbance) {
+      const d = snap.activeDisturbance;
+      this.bannerEl.className = 'status-banner warn';
+      const desc =
+        d.kind === 'HELD_IMPEDANCE'
+          ? `IMPEDANCE RECOIL (${d.magnitudeN} N on ${d.panelId}): Compliant arm damping external shock back to datum…`
+          : d.kind === 'CARCASS_SHOVE'
+            ? `CARCASS SHOVE (${d.magnitudeN} N on ${d.panelId}): Head Stereo Cam re-localizing shifted datum frame…`
+            : d.kind === 'STAGED_SCRAMBLE'
+              ? `PANEL SCRAMBLED (${d.magnitudeN} N on ${d.panelId}): Wrist-Cam AprilTag visual servoing tracking live pose…`
+              : d.kind === 'SCREW_KNOCK'
+                ? `LIVE SCREW KNOCK (${d.magnitudeN} N): Screw popped off bit — reloading spare M5 from magazine…`
+                : `RIGIDITY SHOVE TEST (${d.magnitudeN} N): 16-joint unclamped cabinet sliding solid & upright!`;
+      this.bannerEl.textContent = desc;
     } else if (m.missionComplete) {
       this.bannerEl.className = 'status-banner ok';
       this.bannerEl.textContent = `CERTIFIED: 6/6 panels flush (≤${m.maxSeatedSeamGapMm.toFixed(1)}mm), ${m.verifiedGrasps} DFAA grasps (0 air-pinch), ${m.collisionViolations} collisions.`;
@@ -304,9 +355,9 @@ export class FlatpackHud {
         <div class="kpi-value">${m.screwsSeated}/${m.screwsTotal} · ${gravOk ? 'STABLE' : 'COLLAPSED'}</div>
         <div class="kpi-sub">${m.activeRapierJoints} Joints · Clamps ${snap.platenClampsEngaged ? 'ON' : 'OFF'}</div>
       </div>
-      <div class="kpi-tile">
-        <div class="kpi-label">QA & Fault Recovery</div>
-        <div class="kpi-value">${m.verificationsPassed} QA · ${m.retriesSucceeded + m.seamFaultsRecovered} Fixed</div>
+      <div class="kpi-tile ${m.disturbancesRecovered > 0 ? 'ok' : ''}">
+        <div class="kpi-label">QA & Disturbances</div>
+        <div class="kpi-value">${m.verificationsPassed} QA · ${m.disturbancesRecovered}/${m.disturbancesInjected} Dist</div>
         <div class="kpi-sub">Pop:${m.popOutsDetected} · Cam:${m.camOutsDetected} · Seam:${m.seamFaultsRecovered}</div>
       </div>
     `;

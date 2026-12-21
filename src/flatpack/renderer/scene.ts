@@ -78,6 +78,21 @@ export class FlatpackSceneManager {
   private droppedGroup = new THREE.Group();
 
   private violationMarker: THREE.Mesh;
+  private disturbanceGroup: THREE.Group;
+  private disturbanceArrow: THREE.Group;
+  private disturbanceRingA: THREE.Mesh;
+  private disturbanceRingB: THREE.Mesh;
+  private disturbanceArrowMat: THREE.MeshStandardMaterial;
+  private disturbanceRingMatA: THREE.MeshBasicMaterial;
+  private disturbanceRingMatB: THREE.MeshBasicMaterial;
+
+  private bumpMode = false;
+  private bumpClickHandler: ((panelId: PanelId, dirWorld: Vec3, hitPoint: Vec3) => void) | null = null;
+  private raycaster = new THREE.Raycaster();
+  private pointerDownPos: { x: number; y: number } | null = null;
+  private onPointerDownBound: (ev: PointerEvent) => void;
+  private onPointerUpBound: (ev: PointerEvent) => void;
+
   private showGhosts = true;
   private showVisionCones = true;
   private showCapsules = false;
@@ -154,6 +169,48 @@ export class FlatpackSceneManager {
     this.violationMarker.visible = false;
     this.scene.add(this.violationMarker);
 
+    // Clean industrial 3D force-impulse telemetry vector + expanding shockwave rings (no props!)
+    this.disturbanceGroup = new THREE.Group();
+    this.disturbanceGroup.visible = false;
+    this.disturbanceArrowMat = new THREE.MeshStandardMaterial({
+      color: '#f59e0b',
+      emissive: '#f59e0b',
+      emissiveIntensity: 2.1,
+      roughness: 0.25,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    });
+    this.disturbanceArrow = new THREE.Group();
+    // Arrow points along local +Y, terminating cleanly at origin (tip touches impact point!)
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.145, 14), this.disturbanceArrowMat);
+    shaft.position.y = -0.118;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.048, 16), this.disturbanceArrowMat);
+    head.position.y = -0.024;
+    this.disturbanceArrow.add(shaft, head);
+
+    this.disturbanceRingMatA = new THREE.MeshBasicMaterial({
+      color: '#fbbf24',
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.disturbanceRingMatB = new THREE.MeshBasicMaterial({
+      color: '#f97316',
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.disturbanceRingA = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.0038, 10, 32), this.disturbanceRingMatA);
+    this.disturbanceRingA.rotation.x = Math.PI / 2;
+    this.disturbanceRingB = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.0026, 10, 32), this.disturbanceRingMatB);
+    this.disturbanceRingB.rotation.x = Math.PI / 2;
+    this.disturbanceGroup.add(this.disturbanceArrow, this.disturbanceRingA, this.disturbanceRingB);
+    this.scene.add(this.disturbanceGroup);
+
     this.controls = new CameraControls(this.camera, this.renderer.domElement);
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 0.42;
@@ -168,6 +225,11 @@ export class FlatpackSceneManager {
       hero.target.z,
       false,
     );
+
+    this.onPointerDownBound = (ev: PointerEvent) => this.handlePointerDown(ev);
+    this.onPointerUpBound = (ev: PointerEvent) => this.handlePointerUp(ev);
+    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDownBound);
+    this.renderer.domElement.addEventListener('pointerup', this.onPointerUpBound);
 
     this.initPostFx(w, h);
     this.resizeObs = new ResizeObserver(() => this.handleResize());
@@ -327,6 +389,7 @@ export class FlatpackSceneManager {
 
     for (const spec of CABINET_PANELS) {
       const root = new THREE.Group();
+      root.userData.panelId = spec.id;
       const baseMat = spec.id === 'back' ? this.mats.backBoard : this.mats.birchWood;
       const bodyMesh = new THREE.Mesh(
         new RoundedBoxGeometry(spec.size.x, spec.size.y, spec.size.z, 2, 0.0025),
@@ -511,6 +574,74 @@ export class FlatpackSceneManager {
     void this.controls.setLookAt(pos.x, pos.y, pos.z, target.x, target.y, target.z, animate);
   }
 
+  public setBumpClickHandler(
+    cb: ((panelId: PanelId, dirWorld: Vec3, hitPoint: Vec3) => void) | null,
+  ): void {
+    this.bumpClickHandler = cb;
+  }
+
+  public setBumpMode(enabled: boolean): void {
+    this.bumpMode = enabled;
+    this.container.classList.toggle('bump-mode', enabled);
+  }
+
+  public getBumpMode(): boolean {
+    return this.bumpMode;
+  }
+
+  private handlePointerDown(ev: PointerEvent): void {
+    if (ev.button !== 0) return;
+    if (!this.bumpMode && !ev.shiftKey) {
+      this.pointerDownPos = null;
+      return;
+    }
+    this.pointerDownPos = { x: ev.clientX, y: ev.clientY };
+  }
+
+  private handlePointerUp(ev: PointerEvent): void {
+    if (ev.button !== 0 || !this.pointerDownPos || !this.bumpClickHandler) return;
+    const down = this.pointerDownPos;
+    this.pointerDownPos = null;
+    if (!this.bumpMode && !ev.shiftKey) return;
+    if (Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 6) return;
+
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const ndc = new THREE.Vector2(
+      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const roots = [...this.panelVisuals.values()].map((pv) => pv.root);
+    const hits = this.raycaster.intersectObjects(roots, true);
+    if (hits.length === 0) return;
+
+    const hit = hits[0];
+    let obj: THREE.Object3D | null = hit.object;
+    let panelId: PanelId | null = null;
+    while (obj) {
+      if (obj.userData && typeof obj.userData.panelId === 'string') {
+        panelId = obj.userData.panelId as PanelId;
+        break;
+      }
+      obj = obj.parent;
+    }
+    if (!panelId) return;
+
+    const dx = hit.point.x - this.camera.position.x;
+    const dz = hit.point.z - this.camera.position.z;
+    const horizLen = Math.hypot(dx, dz);
+    const dirWorld: Vec3 =
+      horizLen > 0.05
+        ? { x: dx / horizLen, y: 0, z: dz / horizLen }
+        : { x: 0.78, y: 0, z: -0.62 };
+    this.bumpClickHandler(panelId, dirWorld, {
+      x: hit.point.x,
+      y: hit.point.y,
+      z: hit.point.z,
+    });
+  }
+
   public setOptions(opts: {
     showGhosts?: boolean;
     showVisionCones?: boolean;
@@ -617,6 +748,32 @@ export class FlatpackSceneManager {
       this.violationMarker.visible = false;
     }
 
+    // 7b. Sync glowing amber 3D force-impulse vector arrow + expanding shockwave rings (no hockey stick!)
+    if (snap.activeDisturbance) {
+      const dist = snap.activeDisturbance;
+      const dur = Math.max(0.1, dist.expiresSec - dist.timeSec);
+      const u = Math.max(0, Math.min(1, (snap.timeSec - dist.timeSec) / dur));
+      const fade = 1 - u * u;
+      const dirVec = new THREE.Vector3(dist.dir.x, dist.dir.y, dist.dir.z).normalize();
+      const strikeLead = (1 - Math.min(1, u * 3.8)) * -0.055;
+      this.disturbanceGroup.visible = true;
+      this.disturbanceGroup.position.set(dist.point.x, dist.point.y, dist.point.z);
+      this.disturbanceGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirVec);
+      this.disturbanceArrow.position.set(0, strikeLead, 0);
+      const scaleArrow = 0.85 + Math.min(0.45, dist.magnitudeN / 60);
+      this.disturbanceArrow.scale.set(1, scaleArrow, 1);
+      this.disturbanceArrowMat.opacity = Math.max(0, fade * 0.96);
+
+      const rScaleA = 0.5 + u * 2.1;
+      const rScaleB = 0.35 + u * 2.75;
+      this.disturbanceRingA.scale.set(rScaleA, rScaleA, 1);
+      this.disturbanceRingB.scale.set(rScaleB, rScaleB, 1);
+      this.disturbanceRingMatA.opacity = Math.max(0, (1 - u) * 0.92);
+      this.disturbanceRingMatB.opacity = Math.max(0, (1 - u) * 0.62);
+    } else {
+      this.disturbanceGroup.visible = false;
+    }
+
     // 8. Optional follow camera
     if (this.followActiveTool) {
       const tgt = snap.headLookTarget;
@@ -632,6 +789,8 @@ export class FlatpackSceneManager {
   }
 
   public dispose(): void {
+    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
+    this.renderer.domElement.removeEventListener('pointerup', this.onPointerUpBound);
     this.resizeObs.disconnect();
     this.controls.dispose();
     this.composer?.dispose();
