@@ -58,9 +58,9 @@ describe('Bimanual Flat-Pack Cabinet Cell — 7-DOF IK, Rapier3D Physics & Zero-
     }
   });
 
-  it('T1: NOMINAL subassembly build completes 16/16 screws, 16 Rapier joints, gravity-stable, ZERO clipping violations', async () => {
+  it('T1: NOMINAL subassembly build completes 16/16 screws, 11/11 verified DFAA grasps, <=1.5mm seams, ZERO clipping violations', async () => {
     const sim = await FlatpackAssemblySimulation.create('NOMINAL');
-    const { snap, worstViolation } = runToCompletion(sim, 140);
+    const { snap, worstViolation } = runToCompletion(sim, 150);
 
     if (worstViolation) {
       console.error('WORST VIOLATION (NOMINAL):', worstViolation);
@@ -69,14 +69,25 @@ describe('Bimanual Flat-Pack Cabinet Cell — 7-DOF IK, Rapier3D Physics & Zero-
     expect(snap.metrics.screwsSeated).toBe(16);
     expect(snap.metrics.activeRapierJoints).toBe(16);
     expect(snap.metrics.toolSwaps).toBeGreaterThanOrEqual(7);
+    expect(snap.metrics.verifiedGrasps).toBeGreaterThanOrEqual(11);
+    expect(snap.metrics.invalidGrasps).toBe(0);
+    expect(snap.metrics.verificationsPassed).toBeGreaterThanOrEqual(3);
+    expect(snap.metrics.maxSeatedSeamGapMm).toBeLessThanOrEqual(1.5);
+    expect(snap.platenClampsEngaged).toBe(false);
     expect(snap.metrics.gravityStable).toBe(true);
     expect(snap.metrics.collapsedPanels).toBe(0);
     expect(snap.metrics.collisionViolations).toBe(0);
+
+    // Verify EVERY SINGLE ONE of the 16 finished fastener seams stays flush (<= 1.5 mm) after unclamping!
+    const finalGaps = sim.measureAllScrewSeamGaps();
+    for (const [sid, gapMm] of Object.entries(finalGaps)) {
+      expect(gapMm, `Final seam gap at ${sid} exceeded 1.5 mm`).toBeLessThanOrEqual(1.5);
+    }
   }, 30000);
 
-  it('T2: FULL_RECOVERY detects physical Screw Pop-Out & Cam-Out, drops real dynamic screw to bench, reloads & finishes with ZERO clipping', async () => {
+  it('T2: FULL_RECOVERY catches Pop-Out, Cam-Out & 8mm Proud-Seam fault, verifies 0 air-pinches & <=1.5mm final seams with ZERO clipping', async () => {
     const sim = await FlatpackAssemblySimulation.create('FULL_RECOVERY');
-    const { snap, worstViolation } = runToCompletion(sim, 160);
+    const { snap, worstViolation } = runToCompletion(sim, 170);
 
     if (worstViolation) {
       console.error('WORST VIOLATION (FULL_RECOVERY):', worstViolation);
@@ -86,19 +97,32 @@ describe('Bimanual Flat-Pack Cabinet Cell — 7-DOF IK, Rapier3D Physics & Zero-
     expect(snap.metrics.activeRapierJoints).toBe(16);
     expect(snap.metrics.popOutsDetected).toBeGreaterThanOrEqual(1);
     expect(snap.metrics.camOutsDetected).toBeGreaterThanOrEqual(1);
+    expect(snap.metrics.seamFaultsRecovered).toBeGreaterThanOrEqual(1);
     expect(snap.metrics.retriesSucceeded).toBeGreaterThanOrEqual(2);
+    expect(snap.metrics.verifiedGrasps).toBeGreaterThanOrEqual(11);
+    expect(snap.metrics.invalidGrasps).toBe(0);
+    expect(snap.metrics.verificationsPassed).toBeGreaterThanOrEqual(3);
+    expect(snap.metrics.maxSeatedSeamGapMm).toBeLessThanOrEqual(1.5);
+    expect(snap.platenClampsEngaged).toBe(false);
     expect(snap.droppedScrews.length).toBeGreaterThanOrEqual(1);
     // Dropped dynamic screw actually fell under gravity onto the workbench (~0.855m)!
-    expect(snap.droppedScrews[0].pos.y).toBeLessThan(0.90);
+    expect(snap.droppedScrews[0].pos.y).toBeLessThan(0.9);
     expect(snap.droppedScrews[0].pos.y).toBeGreaterThan(0.82);
     expect(snap.metrics.gravityStable).toBe(true);
     expect(snap.metrics.collisionViolations).toBe(0);
+
+    const finalGaps = sim.measureAllScrewSeamGaps();
+    for (const [sid, gapMm] of Object.entries(finalGaps)) {
+      expect(gapMm, `Final seam gap at ${sid} exceeded 1.5 mm`).toBeLessThanOrEqual(1.5);
+    }
   }, 30000);
 
   it('T3: NAIVE_COLLAPSE ablation proves unfastened vertical gable genuinely collapses under Rapier3D -9.81 m/s² gravity', async () => {
     const sim = await FlatpackAssemblySimulation.create('NAIVE_COLLAPSE');
     const { snap } = runToCompletion(sim, 40);
 
+    expect(snap.metrics.verifiedGrasps).toBeGreaterThanOrEqual(2);
+    expect(snap.metrics.invalidGrasps).toBe(0);
     expect(snap.metrics.gravityStable).toBe(false);
     expect(snap.metrics.collapsedPanels).toBeGreaterThanOrEqual(1);
     expect(snap.metrics.missionHaltedReason).toMatch(/GRAVITY COLLAPSE/i);
@@ -106,7 +130,7 @@ describe('Bimanual Flat-Pack Cabinet Cell — 7-DOF IK, Rapier3D Physics & Zero-
 
   it('T4: INLINE_BLOCKED ablation proves 235mm Inline Driver physically interferes with shelf in 190mm lower bay & halts instead of clipping', async () => {
     const sim = await FlatpackAssemblySimulation.create('INLINE_BLOCKED');
-    const { snap } = runToCompletion(sim, 120);
+    const { snap } = runToCompletion(sim, 130);
 
     expect(snap.lastToolCheck).not.toBeNull();
     expect(snap.lastToolCheck!.testedTool).toBe('INLINE_DRIVER');
@@ -114,6 +138,7 @@ describe('Bimanual Flat-Pack Cabinet Cell — 7-DOF IK, Rapier3D Physics & Zero-
     expect(snap.lastToolCheck!.clearanceMm).toBeLessThan(0);
     expect(snap.lastToolCheck!.blockedBy).toBe('shelf');
     expect(snap.metrics.missionHaltedReason).toMatch(/INLINE_DRIVER geometrically blocked/i);
+    expect(snap.metrics.invalidGrasps).toBe(0);
     expect(snap.metrics.collisionViolations).toBe(0);
   }, 30000);
 });

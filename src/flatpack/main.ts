@@ -77,7 +77,7 @@ async function bootstrap(): Promise<void> {
       sim.reset(sim.getMode());
       playing = true;
       syncControls();
-    } else if (ev.key >= '1' && ev.key <= '5') {
+    } else if (ev.key >= '1' && ev.key <= '6') {
       const preset = CAMERA_PRESETS[Number(ev.key) - 1];
       if (preset) sceneMgr.setCameraPreset(preset.pos, preset.target, true);
     }

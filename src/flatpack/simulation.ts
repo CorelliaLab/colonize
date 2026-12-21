@@ -6,13 +6,14 @@ import {
   CAB_H,
   CABINET_PANELS,
   CABINET_SCREWS,
+  getGraspFeature,
+  HEAD_CAM_POS,
   PANEL_MAP,
   PANEL_T,
   poseLocalToWorld,
   Q_FLIP_X,
   Q_IDENTITY,
-  quatConj,
-  quatMul,
+  quatFromAxisAngle,
   quatRotateVec,
   SCREW_MAP,
   TOOLBELT_SLOTS,
@@ -22,21 +23,20 @@ import {
   evaluateCellCollisions,
   rayIntersectsObb,
   solveCollisionFreeIK,
+  validateDfaaGrasp,
   type ExemptionSpec,
 } from './collision.ts';
 import {
   buildDriverFlangeFrame,
   buildFrameFromZ,
+  buildGraspFrame,
   computeArmFK,
   flangePoseForToolTcp,
   getHomeArmPose,
-  mat3Mul,
   mat3ToQuat,
   quatToMat3,
-  rotZ,
   solveArmIK,
   vAdd,
-  vLen,
   vNorm,
   vScale,
   vSub,
@@ -50,8 +50,10 @@ import type {
   AssemblyStepSnapshot,
   CellEventLog,
   CollisionReport,
+  DfaaGraspFeature,
   FastenerFaultType,
   FlatpackSnapshot,
+  HeadCamState,
   PanelId,
   PanelSnapshot,
   Pose3D,
@@ -59,6 +61,7 @@ import type {
   ScrewId,
   ScrewRuntimeState,
   ScrewSnapshot,
+  SeamCheckResult,
   SimMode,
   ToolAccessCheck,
   ToolId,
@@ -125,10 +128,44 @@ function holsterIdForTool(arm: ArmId, tool: ToolId): string {
   return arm === 'LEFT' ? 'SLOT_L_GRIPPER' : 'SLOT_R_GRIPPER';
 }
 
+function openGapForFeature(feature: DfaaGraspFeature): number {
+  // For POCKET_RIB (78mm cutout, 16mm central rib), 36mm jaw gap centers each 14.5mm finger
+  // cleanly inside its 31mm flanking pocket (+10mm inner clearance, +6.5mm outer wall clearance!).
+  return feature.kind === 'POCKET_RIB' ? 0.036 : 0.046;
+}
+
+function computeFeatureGrasp(
+  pose: Pose3D,
+  feature: DfaaGraspFeature,
+): {
+  crestWorld: Vec3;
+  seatedTcp: Vec3;
+  worldNormal: Vec3;
+  worldPinch: Vec3;
+  flangeMat: Mat3;
+  openJawGapM: number;
+} {
+  const worldNormal = vNorm(quatRotateVec(pose.quat, feature.localNormal));
+  const worldPinch = vNorm(quatRotateVec(pose.quat, feature.localPinchAxis));
+  const crestWorld = poseLocalToWorld(pose, feature.localPos);
+  const seatedTcp = vSub(crestWorld, vScale(worldNormal, feature.insertDepthM));
+  const flangeMat = buildGraspFrame(worldNormal, worldPinch);
+  const openJawGapM = openGapForFeature(feature);
+  return { crestWorld, seatedTcp, worldNormal, worldPinch, flangeMat, openJawGapM };
+}
+
+function jawGapToNormalized(jawGapM: number): number {
+  return Math.max(0, Math.min(1, (jawGapM - 0.014) / 0.034));
+}
+
 interface InternalArm {
   armId: ArmId;
   activeTool: ToolId;
+  jawGapM: number;
   gripperOpen: number;
+  engagedFeatureId: string | null;
+  heldFeature: DfaaGraspFeature | null;
+  approachingGraspPanel: PanelId | null;
   spindleAngleRad: number;
   spindleRpm: number;
   driverStatus: ArmSnapshot['driverStatus'];
@@ -136,7 +173,6 @@ interface InternalArm {
   holdingPanelIds: PanelId[];
   heldMasterPanel: PanelId | null;
   heldRelativeOffsets: Map<PanelId, Pose3D>;
-  graspLocalOffset: Vec3;
   bitTouchPanel: PanelId | null;
   actionLabel: string;
   chain: ArmChainState;
@@ -151,6 +187,7 @@ interface InternalScrew {
   quat: Quat;
   attempts: number;
   seatedTorqueNm: number;
+  seamGapAtSeatMm: number;
   faultConsumed: boolean;
 }
 
@@ -170,6 +207,19 @@ type TaskOp =
       logMsg?: string;
     }
   | {
+      kind: 'PLATEN_CLAMP';
+      engaged: boolean;
+      panelId?: PanelId;
+      label: string;
+    }
+  | {
+      kind: 'HEAD_CAM';
+      active: boolean;
+      status: HeadCamState['status'];
+      target?: Vec3;
+      label: string;
+    }
+  | {
       kind: 'MOVE_TCP';
       arm: ArmId;
       targetTcp: Vec3;
@@ -177,6 +227,8 @@ type TaskOp =
       duration: number;
       label: string;
       bitTouchPanel?: PanelId | null;
+      approachingGraspPanel?: PanelId | null;
+      jawGapM?: number;
       /** Dynamic resolve from a live panel pose at start of op */
       resolveAtStart?: () => {
         targetTcp: Vec3;
@@ -185,10 +237,8 @@ type TaskOp =
       };
       /** Optional synchronized rigid-body pose interpolation for grasped panel/subassembly */
       heldMasterPanel?: PanelId;
+      heldFeatureId?: string;
       heldTargetPose?: Pose3D;
-      graspLocalOffset?: Vec3;
-      /** If true, rotate flange smoothly around local Z during a flip */
-      keepGraspLocked?: boolean;
       spindleRpm?: number;
       stepId?: string;
     }
@@ -196,7 +246,7 @@ type TaskOp =
       kind: 'GRASP';
       arm: ArmId;
       panelId: PanelId;
-      graspLocalOffset: Vec3;
+      featureId: string;
       duration: number;
       label: string;
     }
@@ -208,6 +258,7 @@ type TaskOp =
       expectedQuat: Quat;
       duration: number;
       label: string;
+      openJawGapM?: number;
       perturbNaive?: { wx: number; wz: number };
     }
   | {
@@ -238,6 +289,22 @@ type TaskOp =
       stepId: string;
     }
   | {
+      kind: 'VERIFY_SEAM';
+      id: string;
+      arm?: ArmId;
+      method: SeamCheckResult['method'];
+      screwIds: ScrewId[];
+      duration: number;
+      stepId: string;
+      isRecheck?: boolean;
+      expectFaultAndRecover?: {
+        holdArm: ArmId;
+        panelId: PanelId;
+        featureId: string;
+        flushPose: Pose3D;
+      };
+    }
+  | {
       kind: 'DRIVE_SCREW';
       arm: ArmId;
       screwId: ScrewId;
@@ -262,8 +329,13 @@ interface ActiveOpRuntime {
   startFlangeQuat: Quat;
   targetTcp: Vec3;
   targetFlangeQuat: Quat;
+  startJawGapM?: number;
+  targetJawGapM?: number;
   startHeldPose?: Pose3D;
   targetHeldPose?: Pose3D;
+  heldFeature?: DfaaGraspFeature;
+  verifyGapMm?: number;
+  verifyTargetWorld?: Vec3;
   screwEntryWorld?: Vec3;
   screwAxisWorld?: Vec3;
   screwStartQuat?: Quat;
@@ -319,6 +391,15 @@ export class FlatpackAssemblySimulation {
   };
   private minClearanceEverMm = 999;
   private lastToolCheck: ToolAccessCheck | null = null;
+  private lastSeamCheck: SeamCheckResult | null = null;
+  private seamChecks: SeamCheckResult[] = [];
+  private headCam: HeadCamState = {
+    active: false,
+    origin: { ...HEAD_CAM_POS },
+    target: { x: 0, y: 1.05, z: 0.14 },
+    status: 'IDLE',
+    label: 'Standby',
+  };
   private torqueTrace: TorqueSample[] = [];
   private activeScrewId: ScrewId | null = null;
   private activeFastenerFault: FastenerFaultType = 'NONE';
@@ -327,7 +408,12 @@ export class FlatpackAssemblySimulation {
   private toolSwaps = 0;
   private popOutsDetected = 0;
   private camOutsDetected = 0;
+  private seamFaultsRecovered = 0;
   private retriesSucceeded = 0;
+  private verifiedGrasps = 0;
+  private invalidGrasps = 0;
+  private verificationsPassed = 0;
+  private maxSeatedSeamGapMm = 0;
   private missionComplete = false;
   private missionHaltedReason: string | null = null;
   private eventLog: CellEventLog[] = [];
@@ -355,10 +441,24 @@ export class FlatpackAssemblySimulation {
     this.activeScrewId = null;
     this.activeFastenerFault = 'NONE';
     this.lastToolCheck = null;
+    this.lastSeamCheck = null;
+    this.seamChecks = [];
+    this.headCam = {
+      active: false,
+      origin: { ...HEAD_CAM_POS },
+      target: { x: 0, y: 1.05, z: 0.14 },
+      status: 'IDLE',
+      label: 'Standby',
+    };
     this.toolSwaps = 0;
     this.popOutsDetected = 0;
     this.camOutsDetected = 0;
+    this.seamFaultsRecovered = 0;
     this.retriesSucceeded = 0;
+    this.verifiedGrasps = 0;
+    this.invalidGrasps = 0;
+    this.verificationsPassed = 0;
+    this.maxSeatedSeamGapMm = 0;
     this.missionComplete = false;
     this.missionHaltedReason = null;
     this.minClearanceEverMm = 999;
@@ -402,6 +502,7 @@ export class FlatpackAssemblySimulation {
         quat: mat3ToQuat(FRAME_DOWN_R),
         attempts: 0,
         seatedTorqueNm: 0,
+        seamGapAtSeatMm: 0,
         faultConsumed: false,
       });
     }
@@ -428,7 +529,11 @@ export class FlatpackAssemblySimulation {
     return {
       armId,
       activeTool: 'PARALLEL_GRIPPER',
-      gripperOpen: 1,
+      jawGapM: 0.042,
+      gripperOpen: jawGapToNormalized(0.042),
+      engagedFeatureId: null,
+      heldFeature: null,
+      approachingGraspPanel: null,
       spindleAngleRad: 0,
       spindleRpm: 0,
       driverStatus: 'OFF',
@@ -436,7 +541,6 @@ export class FlatpackAssemblySimulation {
       holdingPanelIds: [],
       heldMasterPanel: null,
       heldRelativeOffsets: new Map(),
-      graspLocalOffset: { x: 0, y: 0, z: 0 },
       bitTouchPanel: null,
       actionLabel: 'Ready at home pose',
       chain: sol.chain,
@@ -771,119 +875,131 @@ export class FlatpackAssemblySimulation {
     });
   }
 
-  /** Helper: pick a flat-lying panel from staging and place it at a target pose (optionally keep holding!) */
+  /** Helper: pick a panel using its engineered DFAA grasp feature and place it at a target pose */
   private enqueuePickAndPlacePanel(opts: {
     arm: ArmId;
     panelId: PanelId;
-    graspLocal: Vec3;
-    pickFrame: Mat3;
+    featureId: string;
     placePose: Pose3D;
-    placeFrame: Mat3;
     liftY: number;
     keepHolding: boolean;
+    approachOffset?: Vec3;
     releasedStatus?: PanelSnapshot['status'];
     perturbNaive?: { wx: number; wz: number };
     stepId: string;
   }): void {
-    const { arm, panelId, graspLocal, pickFrame, placePose, placeFrame, liftY, keepHolding, stepId } = opts;
+    const { arm, panelId, featureId, placePose, liftY, keepHolding, stepId } = opts;
+    const feature = getGraspFeature(panelId, featureId);
+    const openGap = openGapForFeature(feature);
 
-    // 1. Approach above panel at staging
+    // 1. Approach standoff clear of panel along +worldNormal with jaws pre-opened to pocket/edge width
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm,
       targetTcp: { x: 0, y: 1.25, z: 0.14 },
-      targetFlangeMat: pickFrame,
-      duration: 0.5,
-      label: `Approach ${panelId} at kitting bay`,
+      targetFlangeMat: FRAME_DOWN_L,
+      jawGapM: openGap,
+      duration: 0.48,
+      label: `Align over ${panelId} DFAA feature (${feature.kind === 'POCKET_RIB' ? '16mm rib pocket' : '20mm edge'})`,
       resolveAtStart: () => {
         const pPose = this.physics.getPanelPose(panelId);
-        const graspWorld = poseLocalToWorld(pPose, graspLocal);
+        const g = computeFeatureGrasp(pPose, feature);
         return {
-          targetTcp: { x: graspWorld.x, y: graspWorld.y + 0.14, z: graspWorld.z },
-          targetFlangeMat: pickFrame,
+          targetTcp: vAdd(g.crestWorld, vScale(g.worldNormal, 0.095)),
+          targetFlangeMat: g.flangeMat,
         };
       },
       stepId,
     });
-    // 2. Lower onto grasp point
+    // 2. Slide open fingers straight into twin CNC pockets (or down over 20mm gable edge) to exact insertDepthM
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm,
       targetTcp: { x: 0, y: 1.0, z: 0.14 },
-      targetFlangeMat: pickFrame,
-      duration: 0.32,
-      label: `Seat gripper jaws on ${panelId}`,
+      targetFlangeMat: FRAME_DOWN_L,
+      jawGapM: openGap,
+      approachingGraspPanel: panelId,
+      duration: 0.3,
+      label: `Insert fingers ${(feature.insertDepthM * 1000).toFixed(0)}mm into ${panelId} DFAA pocket`,
       resolveAtStart: () => {
         const pPose = this.physics.getPanelPose(panelId);
-        const graspWorld = poseLocalToWorld(pPose, graspLocal);
+        const g = computeFeatureGrasp(pPose, feature);
         return {
-          targetTcp: graspWorld,
-          targetFlangeMat: pickFrame,
+          targetTcp: g.seatedTcp,
+          targetFlangeMat: g.flangeMat,
         };
       },
       stepId,
     });
-    // 3. Close parallel jaws
+    // 3. Close parallel jaws flush onto 16mm steel-lined rib (or 20mm gable edge) & verify contact!
     this.opQueue.push({
       kind: 'GRASP',
       arm,
       panelId,
-      graspLocalOffset: graspLocal,
+      featureId,
       duration: 0.2,
-      label: `Clamp ${panelId}`,
+      label: `Clamp ${panelId} (${(feature.ribWidthM * 1000).toFixed(0)}mm bilateral DFAA lock)`,
     });
-    // 4. Lift vertically clear of staging stack & cabinet
+    // 4. Lift vertically clear of staging stack & cabinet (jaws stay mathematically welded to rib!)
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm,
       targetTcp: { x: 0, y: liftY, z: 0.14 },
-      targetFlangeMat: pickFrame,
-      duration: 0.45,
+      targetFlangeMat: FRAME_DOWN_L,
+      duration: 0.44,
       label: `Lift ${panelId} cleanly above stack`,
       heldMasterPanel: panelId,
-      graspLocalOffset: graspLocal,
+      heldFeatureId: featureId,
       resolveAtStart: () => {
         const pPose = this.physics.getPanelPose(panelId);
         const liftedPose: Pose3D = {
           pos: { x: pPose.pos.x, y: liftY, z: pPose.pos.z },
           quat: pPose.quat,
         };
+        const g = computeFeatureGrasp(liftedPose, feature);
         return {
-          targetTcp: poseLocalToWorld(liftedPose, graspLocal),
-          targetFlangeMat: pickFrame,
+          targetTcp: g.seatedTcp,
+          targetFlangeMat: g.flangeMat,
           heldTargetPose: liftedPose,
         };
       },
       stepId,
     });
-    // 5. Carry & rotate above target assembly pose
+    // 5. Carry & orient to pre-seating approach pose
+    const approachOff = opts.approachOffset ?? {
+      x: 0,
+      y: Math.max(0.14, liftY - placePose.pos.y),
+      z: 0,
+    };
     const aboveTargetPose: Pose3D = {
-      pos: { x: placePose.pos.x, y: Math.max(liftY, placePose.pos.y + 0.14), z: placePose.pos.z },
+      pos: vAdd(placePose.pos, approachOff),
       quat: placePose.quat,
     };
+    const gAbove = computeFeatureGrasp(aboveTargetPose, feature);
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm,
-      targetTcp: poseLocalToWorld(aboveTargetPose, graspLocal),
-      targetFlangeMat: placeFrame,
-      duration: 0.65,
-      label: `Orient & carry ${panelId} over assembly datum`,
+      targetTcp: gAbove.seatedTcp,
+      targetFlangeMat: gAbove.flangeMat,
+      duration: 0.62,
+      label: `Orient & align ${panelId} to assembly datum`,
       heldMasterPanel: panelId,
+      heldFeatureId: featureId,
       heldTargetPose: aboveTargetPose,
-      graspLocalOffset: graspLocal,
       stepId,
     });
     // 6. Seat cleanly onto assembly datum
+    const gPlace = computeFeatureGrasp(placePose, feature);
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm,
-      targetTcp: poseLocalToWorld(placePose, graspLocal),
-      targetFlangeMat: placeFrame,
+      targetTcp: gPlace.seatedTcp,
+      targetFlangeMat: gPlace.flangeMat,
       duration: 0.42,
       label: `Seat ${panelId} flush on datum`,
       heldMasterPanel: panelId,
+      heldFeatureId: featureId,
       heldTargetPose: placePose,
-      graspLocalOffset: graspLocal,
       stepId,
     });
 
@@ -894,18 +1010,21 @@ export class FlatpackAssemblySimulation {
         panelId,
         newPanelStatus: opts.releasedStatus ?? 'PLACED_UNFASTENED',
         expectedQuat: placePose.quat,
+        openJawGapM: openGap,
         duration: 0.2,
-        label: `Release ${panelId} to gravity`,
+        label: `Open jaws & release ${panelId}`,
         perturbNaive: opts.perturbNaive,
       });
-      const retractTcp = vAdd(poseLocalToWorld(placePose, graspLocal), { x: 0, y: 0.15, z: 0 });
+      // Retract straight out along +worldNormal so fingers exit recessed pocket cleanly before lateral motion!
       this.opQueue.push({
         kind: 'MOVE_TCP',
         arm,
-        targetTcp: retractTcp,
-        targetFlangeMat: placeFrame,
-        duration: 0.32,
-        label: `Retract clear of ${panelId}`,
+        targetTcp: vAdd(gPlace.crestWorld, vScale(gPlace.worldNormal, 0.11)),
+        targetFlangeMat: gPlace.flangeMat,
+        jawGapM: openGap,
+        approachingGraspPanel: panelId,
+        duration: 0.3,
+        label: `Withdraw fingers clear of ${panelId} DFAA pocket`,
         stepId,
       });
     }
@@ -923,55 +1042,71 @@ export class FlatpackAssemblySimulation {
         id: 'STEP_SUB_B',
         phase: 'SUB_B',
         label: '1. Build Subassembly B (Top + Right Gable)',
-        detail: 'Stage Top upside-down on platen, hold Right Gable with Arm L, fasten S01–S02 via Inline Driver & park rigid L-module.',
+        detail:
+          'Clamp Top on pneumatic datum platen, straddle Right Gable 20mm top edge with Arm L, fasten S01–S02.',
+        status: 'PENDING',
+        progress: 0,
+      },
+      {
+        id: 'STEP_VERIFY_SUB_B',
+        phase: 'VERIFY',
+        label: '2. Rotate-to-Inspect Sub-B (Head Stereo Cam)',
+        detail:
+          'Release platen clamp, lift rigid Sub-B & yaw -40° / +18° before Head Stereo Cam to verify flush seam (≤1.5mm), then park.',
         status: 'PENDING',
         progress: 0,
       },
       {
         id: 'STEP_SUB_A_BASE',
         phase: 'SUB_A',
-        label: '2. Build Subassembly A (Base + Left Gable)',
-        detail: 'Seat Base on datum platen, stabilize Left Gable with Arm R, swap Arm L to Inline Driver & fasten S03–S04.',
+        label: '3. Build Subassembly A (Base + Left Gable)',
+        detail:
+          'Clamp Base on platen, straddle Left Gable top edge with Arm R, swap Arm L to Inline Driver & fasten S03–S04.',
         status: 'PENDING',
         progress: 0,
       },
       {
         id: 'STEP_SUB_A_SHELF',
         phase: 'SUB_A',
-        label: '3. Fasten Interior Mid-Shelf onto Sub-A',
-        detail: 'Hold Mid-Shelf open-access at +220mm while Arm L drives S05–S06 (Cam-Out detection & spiral retry on S05).',
+        label: '4. Fasten Mid-Shelf & Edge-On Seam Verify',
+        detail:
+          'Grip Mid-Shelf via twin DFAA pockets, drive S05–S06 (Cam-Out retry on S05), then run edge-on wrist-cam seam sweep.',
         status: 'PENDING',
         progress: 0,
       },
       {
         id: 'STEP_MARRIAGE',
         phase: 'MARRIAGE',
-        label: '4. Flip & Mate Sub-B onto Sub-A (Marriage)',
-        detail: 'Lift rigid Sub-B, wrist-flip 180° around X, slide horizontally (-X) onto Sub-A, fasten S07–S10 (Pop-Out retry on S09).',
+        label: '5. Flip & Mate Sub-B onto Clamped Sub-A',
+        detail:
+          'Grip Sub-B outer DFAA rib, flip 180° around X, slide (-X) onto clamped Sub-A, fasten S07–S10 (Pop-Out retry on S09).',
         status: 'PENDING',
         progress: 0,
       },
       {
         id: 'STEP_CORNER',
         phase: 'INTERIOR_CORNER',
-        label: '5. Interior Corner Brackets (90° Tool Switch)',
-        detail: 'Reject 235mm Inline Driver (-56mm clip vs shelf), swap to 90° Right-Angle Driver, wrist-cam lock & drive S11–S12.',
+        label: '6. Interior Corner Brackets (90° Tool Switch)',
+        detail:
+          'Reject 235mm Inline Driver (-56mm vs shelf), swap to 90° Right-Angle Driver, wrist-cam lock & drive S11–S12.',
         status: 'PENDING',
         progress: 0,
       },
       {
         id: 'STEP_BACK',
         phase: 'BACK_PANEL',
-        label: '6. Install Rear Shear Panel & Square Carcass',
-        detail: 'Hold Back Shear Panel flush against rear rabbet and drive perimeter screws S13–S16 along +Z.',
+        label: '7. Rear Shear Panel + Seam-Fault Recovery',
+        detail:
+          'Seat Back via DFAA pocket, verify back↔gable seam edge-on (catches 8mm proud fault & presses flush!), fasten S13–S16.',
         status: 'PENDING',
         progress: 0,
       },
       {
         id: 'STEP_QA',
         phase: 'QA',
-        label: '7. Release & Gravity Stability Certification',
-        detail: 'Return tools to waist belt, release all holds, verify 16 Rapier joints stable under -9.81 m/s² & 0 collisions.',
+        label: '8. Unclamp & Gravity Stability Certification',
+        detail:
+          'Release pneumatic platen clamps, verify 16 Rapier joints free-standing under -9.81 m/s², all seams ≤1.5mm & 0 clipping.',
         status: 'PENDING',
         progress: 0,
       },
@@ -980,15 +1115,15 @@ export class FlatpackAssemblySimulation {
     this.log(
       'PLAN',
       'Planner',
-      `Compiled 6-panel, 16-screw bimanual subassembly sequence [${mode}] with active collision-free 7-DOF IK.`,
+      `Compiled DFAA 6-panel, 16-screw bimanual sequence [${mode}] with pneumatic datum clamping & multi-view seam QA.`,
     );
 
     // =========================================================================
-    // PHASE 1: SUBASSEMBLY B (top + side_r built upside-down on platen, then parked on Right Wing!)
+    // PHASE 1: SUBASSEMBLY B (top + side_r built inverted on clamped datum platen)
     // =========================================================================
     const topUpsideDownPose: Pose3D = {
       pos: { x: CAB_CENTER_X, y: ASSEMBLY_Y + PANEL_T / 2, z: CAB_CENTER_Z },
-      quat: Q_FLIP_X,
+      quat: Q_IDENTITY,
     };
     const sideRUpsideDownPose: Pose3D = {
       pos: { x: CAB_CENTER_X + 0.27, y: ASSEMBLY_Y + CAB_H / 2, z: CAB_CENTER_Z },
@@ -996,7 +1131,7 @@ export class FlatpackAssemblySimulation {
     };
     const subBParkTopPose: Pose3D = {
       pos: { x: 0.62, y: BENCH_Y + PANEL_T / 2, z: -0.04 },
-      quat: Q_FLIP_X,
+      quat: Q_IDENTITY,
     };
     const subBParkSideRPose: Pose3D = {
       pos: { x: 0.62 + 0.27, y: BENCH_Y + CAB_H / 2, z: -0.04 },
@@ -1007,74 +1142,82 @@ export class FlatpackAssemblySimulation {
       kind: 'STEP_MARK',
       stepId: 'STEP_SUB_B',
       status: 'ACTIVE',
-      logMsg: 'Phase 1: Building rigid L-Subassembly B (Top + Right Gable) inverted on datum platen.',
+      logMsg: 'Phase 1: Building rigid L-Subassembly B (Top + Right Gable) on clamped datum platen.',
     });
 
-    // 1a. Arm R picks `top` from front-right staging and places flat on center datum platen
+    // 1a. Arm R picks `top` via `top_rib_center` and seats on center datum platen, then engage pneumatic clamps!
     this.enqueuePickAndPlacePanel({
       arm: 'RIGHT',
       panelId: 'top',
-      graspLocal: { x: 0, y: PANEL_T / 2, z: 0 },
-      pickFrame: FRAME_DOWN_R,
-      placePose: { pos: topUpsideDownPose.pos, quat: Q_IDENTITY },
-      placeFrame: FRAME_DOWN_R,
+      featureId: 'top_rib_center',
+      placePose: topUpsideDownPose,
       liftY: 1.08,
       keepHolding: false,
       releasedStatus: 'PLACED_UNFASTENED',
       stepId: 'STEP_SUB_B',
     });
+    this.opQueue.push({
+      kind: 'PLATEN_CLAMP',
+      engaged: true,
+      panelId: 'top',
+      label: 'Pneumatic platen clamps engaged on Top panel',
+    });
 
-    // 1b. Arm R picks `side_r` (grasping inner face near FRONT z_local=-0.08 -> world z=+0.22 when Q_FLIP_X),
-    //     while Arm L clamps `side_r`'s TOP FRONT-INNER edge cleanly from ABOVE-FRONT (200mm away from Arm R's belt!)
+    // 1b. Arm R picks `side_r` via `side_r_rib_inner` and stands it upright inverted flush against `top`
     this.enqueuePickAndPlacePanel({
       arm: 'RIGHT',
       panelId: 'side_r',
-      graspLocal: { x: -PANEL_T / 2, y: -0.06, z: -0.09 },
-      pickFrame: FRAME_DOWN_R,
+      featureId: 'side_r_rib_inner',
       placePose: sideRUpsideDownPose,
-      placeFrame: FRAME_TOWARD_RIGHT,
       liftY: 1.18,
       keepHolding: true,
       stepId: 'STEP_SUB_B',
     });
 
-    // Arm L clamps side_r TOP edge near FRONT (z = +0.23) high up at y = 1.33 -> 490mm ahead of waist belt!
-    const sideRTopHoldLocal: Vec3 = { x: 0, y: -CAB_H / 2, z: -0.09 };
-    const sideRTopEdgeWorld = poseLocalToWorld(sideRUpsideDownPose, sideRTopHoldLocal);
+    // Arm L straddles `side_r` top 20mm gable edge (`side_r_edge_inverted_top`, 26mm deep!)
+    const sideRTopFeat = getGraspFeature('side_r', 'side_r_edge_inverted_top');
+    const gSideRTop = computeFeatureGrasp(sideRUpsideDownPose, sideRTopFeat);
+    const sideRInnerFeat = getGraspFeature('side_r', 'side_r_rib_inner');
+    const gSideRInner = computeFeatureGrasp(sideRUpsideDownPose, sideRInnerFeat);
+
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'LEFT',
-      targetTcp: { x: sideRTopEdgeWorld.x - 0.14, y: sideRTopEdgeWorld.y + 0.16, z: sideRTopEdgeWorld.z },
-      targetFlangeMat: FRAME_DOWN_L,
-      duration: 0.45,
-      label: 'Arm L approaches high above side_r for workholding handoff',
+      targetTcp: { x: gSideRTop.crestWorld.x - 0.14, y: gSideRTop.crestWorld.y + 0.16, z: gSideRTop.crestWorld.z },
+      targetFlangeMat: gSideRTop.flangeMat,
+      jawGapM: gSideRTop.openJawGapM,
+      duration: 0.44,
+      label: 'Arm L approaches high above side_r for edge-straddle handoff',
       stepId: 'STEP_SUB_B',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'LEFT',
-      targetTcp: { x: sideRTopEdgeWorld.x, y: sideRTopEdgeWorld.y + 0.12, z: sideRTopEdgeWorld.z },
-      targetFlangeMat: FRAME_DOWN_L,
-      duration: 0.35,
-      label: 'Arm L aligns over side_r top edge',
+      targetTcp: vAdd(gSideRTop.crestWorld, vScale(gSideRTop.worldNormal, 0.10)),
+      targetFlangeMat: gSideRTop.flangeMat,
+      jawGapM: gSideRTop.openJawGapM,
+      duration: 0.32,
+      label: 'Arm L aligns open 46mm jaws over 20mm gable edge',
       stepId: 'STEP_SUB_B',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'LEFT',
-      targetTcp: sideRTopEdgeWorld,
-      targetFlangeMat: FRAME_DOWN_L,
+      targetTcp: gSideRTop.seatedTcp,
+      targetFlangeMat: gSideRTop.flangeMat,
+      jawGapM: gSideRTop.openJawGapM,
+      approachingGraspPanel: 'side_r',
       duration: 0.28,
-      label: 'Arm L clamps top edge of side_r flush to top panel',
+      label: 'Arm L slides jaws 26mm over side_r gable edge',
       stepId: 'STEP_SUB_B',
     });
     this.opQueue.push({
       kind: 'GRASP',
       arm: 'LEFT',
       panelId: 'side_r',
-      graspLocalOffset: sideRTopHoldLocal,
+      featureId: 'side_r_edge_inverted_top',
       duration: 0.18,
-      label: 'Arm L active workholding locked on side_r',
+      label: 'Arm L bilateral edge-clamp locked on side_r (20mm)',
     });
     this.opQueue.push({
       kind: 'RELEASE',
@@ -1082,17 +1225,30 @@ export class FlatpackAssemblySimulation {
       panelId: 'side_r',
       newPanelStatus: 'HELD',
       expectedQuat: Q_FLIP_X,
+      openJawGapM: gSideRInner.openJawGapM,
       duration: 0.15,
-      label: 'Arm R transfers hold of side_r to Arm L',
+      label: 'Arm R opens jaws & transfers side_r hold to Arm L',
     });
-    // Arm R withdraws straight left/back BELOW Arm L's high forearm!
+    // Arm R withdraws straight out along +worldNormal (-X) out of `side_r_rib_inner` pocket,
+    // then slides rearward (-Z) cleanly behind side_r before crossing right to belt corridor!
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: 0.12, y: 1.04, z: 0.14 },
-      targetFlangeMat: FRAME_TOWARD_RIGHT,
-      duration: 0.3,
-      label: 'Arm R clears inner face of side_r',
+      targetTcp: vAdd(gSideRInner.crestWorld, vScale(gSideRInner.worldNormal, 0.14)),
+      targetFlangeMat: gSideRInner.flangeMat,
+      jawGapM: gSideRInner.openJawGapM,
+      approachingGraspPanel: 'side_r',
+      duration: 0.28,
+      label: 'Arm R withdraws fingers cleanly out of inner DFAA pocket',
+      stepId: 'STEP_SUB_B',
+    });
+    this.opQueue.push({
+      kind: 'MOVE_TCP',
+      arm: 'RIGHT',
+      targetTcp: { x: 0.10, y: 1.12, z: -0.13 },
+      targetFlangeMat: FRAME_DOWN_R,
+      duration: 0.32,
+      label: 'Arm R clears behind side_r rear edge',
       stepId: 'STEP_SUB_B',
     });
     this.opQueue.push({
@@ -1100,7 +1256,7 @@ export class FlatpackAssemblySimulation {
       arm: 'RIGHT',
       targetTcp: { x: 0.36, y: 1.12, z: -0.14 },
       targetFlangeMat: FRAME_DOWN_R,
-      duration: 0.38,
+      duration: 0.32,
       label: 'Arm R clears to right belt corridor',
       stepId: 'STEP_SUB_B',
     });
@@ -1110,94 +1266,187 @@ export class FlatpackAssemblySimulation {
     this.enqueueFastenScrew('RIGHT', 'S01', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_SUB_B');
     this.enqueueFastenScrew('RIGHT', 'S02', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_SUB_B');
 
-    // 1d. Arm L releases rigid Sub-B -> stands solidly on its own!
+    // 1d. Arm L opens jaws & lifts straight up off gable edge
     this.opQueue.push({
       kind: 'RELEASE',
       arm: 'LEFT',
       panelId: 'side_r',
       newPanelStatus: 'SUBASSEMBLY',
       expectedQuat: Q_FLIP_X,
+      openJawGapM: gSideRTop.openJawGapM,
       duration: 0.18,
       label: 'Arm L releases fastened Sub-B (gravity-stable L-module!)',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'LEFT',
-      targetTcp: { x: sideRTopEdgeWorld.x - 0.16, y: sideRTopEdgeWorld.y + 0.14, z: sideRTopEdgeWorld.z },
-      targetFlangeMat: FRAME_DOWN_L,
-      duration: 0.35,
-      label: 'Arm L retracts clear of Sub-B',
+      targetTcp: vAdd(gSideRTop.crestWorld, vScale(gSideRTop.worldNormal, 0.12)),
+      targetFlangeMat: gSideRTop.flangeMat,
+      jawGapM: gSideRTop.openJawGapM,
+      approachingGraspPanel: 'side_r',
+      duration: 0.28,
+      label: 'Arm L lifts jaws cleanly off side_r top edge',
       stepId: 'STEP_SUB_B',
     });
     this.enqueueHome('LEFT', 0.4, 'STEP_SUB_B');
+    this.opQueue.push({ kind: 'STEP_MARK', stepId: 'STEP_SUB_B', status: 'DONE' });
 
-    // 1e. Arm R swaps back to PARALLEL_GRIPPER, grasps rigid Sub-B on `top` and parks it on empty Right Wing!
-    this.enqueueToolSwap('RIGHT', 'PARALLEL_GRIPPER', 'STEP_SUB_B');
-    const subBCarryGrasp: Vec3 = { x: -0.04, y: PANEL_T / 2, z: 0 };
+    // =========================================================================
+    // PHASE 2: ROTATE-TO-INSPECT SUB-B BEFORE HEAD STEREO CAMERA, THEN PARK
+    // =========================================================================
+    this.opQueue.push({
+      kind: 'STEP_MARK',
+      stepId: 'STEP_VERIFY_SUB_B',
+      status: 'ACTIVE',
+      logMsg: 'Phase 2: Releasing platen clamp & rotating rigid Sub-B before Head Stereo Cam to inspect mating seam.',
+    });
+    this.opQueue.push({
+      kind: 'PLATEN_CLAMP',
+      engaged: false,
+      label: 'Pneumatic platen clamps retracted for Sub-B lift & inspection',
+    });
+
+    this.enqueueToolSwap('RIGHT', 'PARALLEL_GRIPPER', 'STEP_VERIFY_SUB_B');
+    const topFeat = getGraspFeature('top', 'top_rib_center');
+    const gTopPlaten = computeFeatureGrasp(topUpsideDownPose, topFeat);
+
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: -0.04, y: 1.15, z: CAB_CENTER_Z },
-      targetFlangeMat: FRAME_DOWN_R,
-      duration: 0.42,
-      label: 'Position Arm R to transport rigid Sub-B',
-      stepId: 'STEP_SUB_B',
+      targetTcp: vAdd(gTopPlaten.crestWorld, vScale(gTopPlaten.worldNormal, 0.12)),
+      targetFlangeMat: gTopPlaten.flangeMat,
+      jawGapM: gTopPlaten.openJawGapM,
+      duration: 0.4,
+      label: 'Align Arm R over Sub-B top DFAA pocket',
+      resolveAtStart: () => {
+        const g = computeFeatureGrasp(this.physics.getPanelPose('top'), topFeat);
+        return { targetTcp: vAdd(g.crestWorld, vScale(g.worldNormal, 0.12)), targetFlangeMat: g.flangeMat };
+      },
+      stepId: 'STEP_VERIFY_SUB_B',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: -0.04, y: ASSEMBLY_Y + PANEL_T, z: CAB_CENTER_Z },
-      targetFlangeMat: FRAME_DOWN_R,
+      targetTcp: gTopPlaten.seatedTcp,
+      targetFlangeMat: gTopPlaten.flangeMat,
+      jawGapM: gTopPlaten.openJawGapM,
+      approachingGraspPanel: 'top',
       duration: 0.28,
-      label: 'Seat gripper on Sub-B top panel',
-      stepId: 'STEP_SUB_B',
+      label: 'Insert fingers into Sub-B top DFAA pocket',
+      resolveAtStart: () => {
+        const g = computeFeatureGrasp(this.physics.getPanelPose('top'), topFeat);
+        return { targetTcp: g.seatedTcp, targetFlangeMat: g.flangeMat };
+      },
+      stepId: 'STEP_VERIFY_SUB_B',
     });
     this.opQueue.push({
       kind: 'GRASP',
       arm: 'RIGHT',
       panelId: 'top',
-      graspLocalOffset: subBCarryGrasp,
+      featureId: 'top_rib_center',
       duration: 0.18,
-      label: 'Clamp rigid Sub-B (Top + Right Gable move as one!)',
+      label: 'Clamp rigid Sub-B (Top + Right Gable locked)',
     });
-    const subBLiftPose: Pose3D = { pos: { x: CAB_CENTER_X, y: 1.06, z: CAB_CENTER_Z }, quat: Q_IDENTITY };
+
+    // Lift Sub-B cleanly in front of Head Stereo Camera & rotate -40° then +18° for multi-view seam inspection!
+    const subBInspectLift: Pose3D = { pos: { x: 0.02, y: 1.07, z: 0.16 }, quat: Q_IDENTITY };
+    const subBInspectYawNeg: Pose3D = {
+      pos: { x: 0.02, y: 1.07, z: 0.16 },
+      quat: quatFromAxisAngle(0, 1, 0, (-40 * Math.PI) / 180),
+    };
+    const subBInspectYawPos: Pose3D = {
+      pos: { x: 0.02, y: 1.07, z: 0.16 },
+      quat: quatFromAxisAngle(0, 1, 0, (18 * Math.PI) / 180),
+    };
+    const gInspectLift = computeFeatureGrasp(subBInspectLift, topFeat);
+    const gInspectNeg = computeFeatureGrasp(subBInspectYawNeg, topFeat);
+    const gInspectPos = computeFeatureGrasp(subBInspectYawPos, topFeat);
+
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: poseLocalToWorld(subBLiftPose, subBCarryGrasp),
-      targetFlangeMat: FRAME_DOWN_R,
-      duration: 0.4,
-      label: 'Lift rigid Sub-B off datum platen',
+      targetTcp: gInspectLift.seatedTcp,
+      targetFlangeMat: gInspectLift.flangeMat,
+      duration: 0.42,
+      label: 'Lift rigid Sub-B into Head Stereo Camera FOV',
       heldMasterPanel: 'top',
-      heldTargetPose: subBLiftPose,
-      graspLocalOffset: subBCarryGrasp,
-      stepId: 'STEP_SUB_B',
+      heldFeatureId: 'top_rib_center',
+      heldTargetPose: subBInspectLift,
+      stepId: 'STEP_VERIFY_SUB_B',
     });
-    const subBOverPark: Pose3D = { pos: { x: subBParkTopPose.pos.x, y: 1.06, z: subBParkTopPose.pos.z }, quat: Q_IDENTITY };
+    this.opQueue.push({
+      kind: 'HEAD_CAM',
+      active: true,
+      status: 'INSPECTING',
+      target: { x: 0.24, y: 1.08, z: 0.22 },
+      label: 'Head Stereo Cam inspecting Sub-B seam',
+    });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: poseLocalToWorld(subBOverPark, subBCarryGrasp),
-      targetFlangeMat: FRAME_DOWN_R,
-      duration: 0.6,
-      label: 'Carry rigid Sub-B to Right Park Bay',
+      targetTcp: gInspectNeg.seatedTcp,
+      targetFlangeMat: gInspectNeg.flangeMat,
+      duration: 0.55,
+      label: 'Rotate Sub-B -40° → expose inner top↔gable seam to Head Stereo Cam',
       heldMasterPanel: 'top',
+      heldFeatureId: 'top_rib_center',
+      heldTargetPose: subBInspectYawNeg,
+      stepId: 'STEP_VERIFY_SUB_B',
+    });
+    this.opQueue.push({
+      kind: 'VERIFY_SEAM',
+      id: 'CHK_SUB_B_ROTATE',
+      method: 'ROTATE_TO_HEAD_CAM',
+      screwIds: ['S01', 'S02'],
+      duration: 0.48,
+      stepId: 'STEP_VERIFY_SUB_B',
+    });
+    this.opQueue.push({
+      kind: 'MOVE_TCP',
+      arm: 'RIGHT',
+      targetTcp: gInspectPos.seatedTcp,
+      targetFlangeMat: gInspectPos.flangeMat,
+      duration: 0.62,
+      label: 'Rotate Sub-B +18° → verify S01/S02 heads flush on outer gable',
+      heldMasterPanel: 'top',
+      heldFeatureId: 'top_rib_center',
+      heldTargetPose: subBInspectYawPos,
+      stepId: 'STEP_VERIFY_SUB_B',
+    });
+    this.opQueue.push({
+      kind: 'HEAD_CAM',
+      active: false,
+      status: 'VERIFIED',
+      label: 'Sub-B verified flush',
+    });
+
+    // Park verified Sub-B cleanly on Right Wing
+    const subBOverPark: Pose3D = { pos: { x: subBParkTopPose.pos.x, y: 1.07, z: subBParkTopPose.pos.z }, quat: Q_IDENTITY };
+    const gOverPark = computeFeatureGrasp(subBOverPark, topFeat);
+    const gPark = computeFeatureGrasp(subBParkTopPose, topFeat);
+    this.opQueue.push({
+      kind: 'MOVE_TCP',
+      arm: 'RIGHT',
+      targetTcp: gOverPark.seatedTcp,
+      targetFlangeMat: gOverPark.flangeMat,
+      duration: 0.62,
+      label: 'Carry verified Sub-B to Right Park Bay',
+      heldMasterPanel: 'top',
+      heldFeatureId: 'top_rib_center',
       heldTargetPose: subBOverPark,
-      graspLocalOffset: subBCarryGrasp,
-      stepId: 'STEP_SUB_B',
+      stepId: 'STEP_VERIFY_SUB_B',
     });
-    const subBParkPoseFlat: Pose3D = { pos: subBParkTopPose.pos, quat: Q_IDENTITY };
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: poseLocalToWorld(subBParkPoseFlat, subBCarryGrasp),
-      targetFlangeMat: FRAME_DOWN_R,
+      targetTcp: gPark.seatedTcp,
+      targetFlangeMat: gPark.flangeMat,
       duration: 0.36,
-      label: 'Park rigid Sub-B upright on Right Wing',
+      label: 'Park verified Sub-B upright on Right Wing',
       heldMasterPanel: 'top',
-      heldTargetPose: subBParkPoseFlat,
-      graspLocalOffset: subBCarryGrasp,
-      stepId: 'STEP_SUB_B',
+      heldFeatureId: 'top_rib_center',
+      heldTargetPose: subBParkTopPose,
+      stepId: 'STEP_VERIFY_SUB_B',
     });
     this.opQueue.push({
       kind: 'RELEASE',
@@ -1205,97 +1454,108 @@ export class FlatpackAssemblySimulation {
       panelId: 'top',
       newPanelStatus: 'SUBASSEMBLY',
       expectedQuat: Q_IDENTITY,
+      openJawGapM: gPark.openJawGapM,
       duration: 0.18,
-      label: 'Release parked Sub-B (stands solidly on Right Wing)',
+      label: 'Release parked Sub-B on Right Wing',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: subBParkTopPose.pos.x - 0.10, y: 1.24, z: subBParkTopPose.pos.z - 0.04 },
-      targetFlangeMat: FRAME_DOWN_R,
-      duration: 0.36,
-      label: 'Retract Arm R clear of parked Sub-B',
-      stepId: 'STEP_SUB_B',
+      targetTcp: vAdd(gPark.crestWorld, vScale(gPark.worldNormal, 0.14)),
+      targetFlangeMat: gPark.flangeMat,
+      jawGapM: gPark.openJawGapM,
+      approachingGraspPanel: 'top',
+      duration: 0.32,
+      label: 'Withdraw Arm R from parked Sub-B pocket',
+      stepId: 'STEP_VERIFY_SUB_B',
     });
-    this.opQueue.push({ kind: 'STEP_MARK', stepId: 'STEP_SUB_B', status: 'DONE' });
+    this.opQueue.push({ kind: 'STEP_MARK', stepId: 'STEP_VERIFY_SUB_B', status: 'DONE' });
 
     // =========================================================================
-    // PHASE 2: SUBASSEMBLY A1 (base + side_l at Center Datum Platen)
+    // PHASE 3: SUBASSEMBLY A1 (base + side_l clamped on Center Datum Platen)
     // =========================================================================
     this.opQueue.push({
       kind: 'STEP_MARK',
       stepId: 'STEP_SUB_A_BASE',
       status: 'ACTIVE',
-      logMsg: 'Phase 2: Building Subassembly A (Base + Left Gable) at center datum platen.',
+      logMsg: 'Phase 3: Clamping Base on datum platen & fastening Left Gable (Subassembly A1).',
     });
 
     const baseFinal = PANEL_MAP.base.finalPose;
     const sideLFinal = PANEL_MAP.side_l.finalPose;
 
-    // 2a. Arm L picks `base` (top of rotated Left Kitting Stack at x=-0.88!) and places flat on platen
+    // 3a. Arm L picks `base` via `base_rib_center` and seats on datum platen, then engage pneumatic clamps!
     this.enqueuePickAndPlacePanel({
       arm: 'LEFT',
       panelId: 'base',
-      graspLocal: { x: 0, y: PANEL_T / 2, z: 0 },
-      pickFrame: FRAME_DOWN_L,
+      featureId: 'base_rib_center',
       placePose: baseFinal,
-      placeFrame: FRAME_DOWN_L,
       liftY: 1.08,
       keepHolding: false,
       releasedStatus: 'PLACED_UNFASTENED',
       stepId: 'STEP_SUB_A_BASE',
     });
+    this.opQueue.push({
+      kind: 'PLATEN_CLAMP',
+      engaged: true,
+      panelId: 'base',
+      label: 'Pneumatic platen clamps locked onto Base (0.0mm drift guarantee)',
+    });
 
-    // 2b. Arm L picks `side_l` (grasping inner face near FRONT z=+0.09) and stands upright at x=-0.27;
-    //     Arm R approaches HIGH above & clamps side_l top front edge (zero arm crossing!)
+    // 3b. Arm L picks `side_l` via `side_l_rib_inner`, stands upright at x=-0.27; Arm R straddles 20mm top edge!
     this.enqueuePickAndPlacePanel({
       arm: 'LEFT',
       panelId: 'side_l',
-      graspLocal: { x: PANEL_T / 2, y: -0.06, z: 0.09 },
-      pickFrame: FRAME_DOWN_L,
+      featureId: 'side_l_rib_inner',
       placePose: sideLFinal,
-      placeFrame: FRAME_TOWARD_LEFT,
       liftY: 1.18,
       keepHolding: true,
       stepId: 'STEP_SUB_A_BASE',
     });
 
-    const sideLTopHoldLocal: Vec3 = { x: 0, y: CAB_H / 2, z: 0.09 };
-    const sideLTopEdge = poseLocalToWorld(sideLFinal, sideLTopHoldLocal);
+    const sideLTopFeat = getGraspFeature('side_l', 'side_l_edge_top');
+    const gSideLTop = computeFeatureGrasp(sideLFinal, sideLTopFeat);
+    const sideLInnerFeat = getGraspFeature('side_l', 'side_l_rib_inner');
+    const gSideLInner = computeFeatureGrasp(sideLFinal, sideLInnerFeat);
+
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: sideLTopEdge.x + 0.16, y: sideLTopEdge.y + 0.16, z: sideLTopEdge.z },
-      targetFlangeMat: FRAME_DOWN_R,
-      duration: 0.45,
-      label: 'Arm R approaches high to stabilize Left Gable top edge',
+      targetTcp: { x: gSideLTop.crestWorld.x + 0.16, y: gSideLTop.crestWorld.y + 0.16, z: gSideLTop.crestWorld.z },
+      targetFlangeMat: gSideLTop.flangeMat,
+      jawGapM: gSideLTop.openJawGapM,
+      duration: 0.44,
+      label: 'Arm R approaches high to straddle Left Gable top edge',
       stepId: 'STEP_SUB_A_BASE',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: sideLTopEdge.x, y: sideLTopEdge.y + 0.12, z: sideLTopEdge.z },
-      targetFlangeMat: FRAME_DOWN_R,
-      duration: 0.32,
-      label: 'Arm R aligns over Left Gable top edge',
+      targetTcp: vAdd(gSideLTop.crestWorld, vScale(gSideLTop.worldNormal, 0.10)),
+      targetFlangeMat: gSideLTop.flangeMat,
+      jawGapM: gSideLTop.openJawGapM,
+      duration: 0.3,
+      label: 'Arm R aligns 46mm jaws over Left Gable 20mm edge',
       stepId: 'STEP_SUB_A_BASE',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: sideLTopEdge,
-      targetFlangeMat: FRAME_DOWN_R,
+      targetTcp: gSideLTop.seatedTcp,
+      targetFlangeMat: gSideLTop.flangeMat,
+      jawGapM: gSideLTop.openJawGapM,
+      approachingGraspPanel: 'side_l',
       duration: 0.28,
-      label: 'Arm R clamps Left Gable flush against Base',
+      label: 'Arm R slides jaws 26mm over Left Gable top edge',
       stepId: 'STEP_SUB_A_BASE',
     });
     this.opQueue.push({
       kind: 'GRASP',
       arm: 'RIGHT',
       panelId: 'side_l',
-      graspLocalOffset: sideLTopHoldLocal,
+      featureId: 'side_l_edge_top',
       duration: 0.18,
-      label: 'Arm R workholding locked on side_l',
+      label: 'Arm R bilateral edge-clamp locked on side_l (20mm)',
     });
     this.opQueue.push({
       kind: 'RELEASE',
@@ -1303,16 +1563,28 @@ export class FlatpackAssemblySimulation {
       panelId: 'side_l',
       newPanelStatus: 'HELD',
       expectedQuat: Q_IDENTITY,
+      openJawGapM: gSideLInner.openJawGapM,
       duration: 0.15,
       label: 'Arm L hands off side_l to Arm R',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'LEFT',
-      targetTcp: { x: -0.12, y: 1.04, z: 0.14 },
-      targetFlangeMat: FRAME_TOWARD_LEFT,
-      duration: 0.3,
-      label: 'Arm L clears inner face of side_l',
+      targetTcp: vAdd(gSideLInner.crestWorld, vScale(gSideLInner.worldNormal, 0.14)),
+      targetFlangeMat: gSideLInner.flangeMat,
+      jawGapM: gSideLInner.openJawGapM,
+      approachingGraspPanel: 'side_l',
+      duration: 0.28,
+      label: 'Arm L withdraws fingers out of side_l inner pocket',
+      stepId: 'STEP_SUB_A_BASE',
+    });
+    this.opQueue.push({
+      kind: 'MOVE_TCP',
+      arm: 'LEFT',
+      targetTcp: { x: -0.10, y: 1.12, z: -0.13 },
+      targetFlangeMat: FRAME_DOWN_L,
+      duration: 0.32,
+      label: 'Arm L clears behind side_l rear edge',
       stepId: 'STEP_SUB_A_BASE',
     });
     this.opQueue.push({
@@ -1320,92 +1592,96 @@ export class FlatpackAssemblySimulation {
       arm: 'LEFT',
       targetTcp: { x: -0.36, y: 1.12, z: -0.14 },
       targetFlangeMat: FRAME_DOWN_L,
-      duration: 0.36,
+      duration: 0.32,
       label: 'Arm L clears to left belt corridor',
       stepId: 'STEP_SUB_A_BASE',
     });
 
-    // 2c. Arm L swaps to INLINE_DRIVER and drives S03 & S04 (+X) through side_l -> base!
+    // 3c. Arm L swaps to INLINE_DRIVER and drives S03 & S04 (+X) through side_l -> base!
     this.enqueueToolSwap('LEFT', 'INLINE_DRIVER', 'STEP_SUB_A_BASE');
     this.enqueueFastenScrew('LEFT', 'S03', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_SUB_A_BASE');
     this.enqueueFastenScrew('LEFT', 'S04', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_SUB_A_BASE');
 
-    // Release Arm R -> Sub-A1 (base + side_l) now stands solidly on its own!
+    // Release Arm R -> Sub-A1 (base + side_l) stands solidly!
     this.opQueue.push({
       kind: 'RELEASE',
       arm: 'RIGHT',
       panelId: 'side_l',
       newPanelStatus: 'SUBASSEMBLY',
       expectedQuat: Q_IDENTITY,
+      openJawGapM: gSideLTop.openJawGapM,
       duration: 0.18,
-      label: 'Arm R releases fastened Sub-A1 (gravity-stable!)',
+      label: 'Arm R releases fastened Sub-A1',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: sideLTopEdge.x + 0.16, y: sideLTopEdge.y + 0.14, z: sideLTopEdge.z },
-      targetFlangeMat: FRAME_DOWN_R,
-      duration: 0.32,
-      label: 'Arm R clears Sub-A1',
+      targetTcp: vAdd(gSideLTop.crestWorld, vScale(gSideLTop.worldNormal, 0.12)),
+      targetFlangeMat: gSideLTop.flangeMat,
+      jawGapM: gSideLTop.openJawGapM,
+      approachingGraspPanel: 'side_l',
+      duration: 0.28,
+      label: 'Arm R lifts jaws off side_l top edge',
       stepId: 'STEP_SUB_A_BASE',
     });
     this.enqueueHome('RIGHT', 0.4, 'STEP_SUB_A_BASE');
     this.opQueue.push({ kind: 'STEP_MARK', stepId: 'STEP_SUB_A_BASE', status: 'DONE' });
 
     // =========================================================================
-    // PHASE 3: SUBASSEMBLY A2 (add Interior Mid-Shelf while box is still OPEN!)
+    // PHASE 4: SUBASSEMBLY A2 (Mid-Shelf via twin DFAA pockets + Edge-On Wrist-Cam Verify!)
     // =========================================================================
     this.opQueue.push({
       kind: 'STEP_MARK',
       stepId: 'STEP_SUB_A_SHELF',
       status: 'ACTIVE',
-      logMsg: 'Phase 3: Seating Mid-Shelf into open Sub-A & fastening S05–S06 (Cam-Out retry armed on S05).',
+      logMsg: 'Phase 4: Seating Mid-Shelf via twin DFAA pockets, fastening S05–S06 & running edge-on seam check.',
     });
 
-    // Arm L swaps briefly back to PARALLEL_GRIPPER to pick `shelf` cleanly from Left Stack (x = -0.88),
-    // lifts HIGH (y=1.44) over side_l, places at finalPose, and hands off right side to Arm R! Zero cross-reach!
     this.enqueueToolSwap('LEFT', 'PARALLEL_GRIPPER', 'STEP_SUB_A_SHELF');
     const shelfFinal = PANEL_MAP.shelf.finalPose;
     this.enqueuePickAndPlacePanel({
       arm: 'LEFT',
       panelId: 'shelf',
-      graspLocal: { x: -0.10, y: PANEL_T / 2, z: 0 },
-      pickFrame: FRAME_DOWN_L,
+      featureId: 'shelf_rib_left',
       placePose: shelfFinal,
-      placeFrame: FRAME_DOWN_L,
       liftY: 1.44,
       keepHolding: true,
       stepId: 'STEP_SUB_A_SHELF',
     });
 
-    // Arm R clamps right side of `shelf` cleanly from above (+0.18, 1.12, 0.144)
-    const shelfRightHoldLocal: Vec3 = { x: 0.16, y: PANEL_T / 2, z: 0 };
-    const shelfRightWorld = poseLocalToWorld(shelfFinal, shelfRightHoldLocal);
+    const shelfLeftFeat = getGraspFeature('shelf', 'shelf_rib_left');
+    const gShelfLeft = computeFeatureGrasp(shelfFinal, shelfLeftFeat);
+    const shelfRightFeat = getGraspFeature('shelf', 'shelf_rib_right');
+    const gShelfRight = computeFeatureGrasp(shelfFinal, shelfRightFeat);
+
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: shelfRightWorld.x, y: shelfRightWorld.y + 0.14, z: shelfRightWorld.z },
-      targetFlangeMat: FRAME_DOWN_R,
+      targetTcp: vAdd(gShelfRight.crestWorld, vScale(gShelfRight.worldNormal, 0.12)),
+      targetFlangeMat: gShelfRight.flangeMat,
+      jawGapM: gShelfRight.openJawGapM,
       duration: 0.4,
-      label: 'Arm R positions to support Mid-Shelf right end',
+      label: 'Arm R aligns over Mid-Shelf right DFAA pocket',
       stepId: 'STEP_SUB_A_SHELF',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: shelfRightWorld,
-      targetFlangeMat: FRAME_DOWN_R,
+      targetTcp: gShelfRight.seatedTcp,
+      targetFlangeMat: gShelfRight.flangeMat,
+      jawGapM: gShelfRight.openJawGapM,
+      approachingGraspPanel: 'shelf',
       duration: 0.28,
-      label: 'Arm R clamps Mid-Shelf level at +220mm',
+      label: 'Arm R inserts fingers 13mm into Mid-Shelf right pocket',
       stepId: 'STEP_SUB_A_SHELF',
     });
     this.opQueue.push({
       kind: 'GRASP',
       arm: 'RIGHT',
       panelId: 'shelf',
-      graspLocalOffset: shelfRightHoldLocal,
+      featureId: 'shelf_rib_right',
       duration: 0.18,
-      label: 'Arm R workholding locked on Mid-Shelf',
+      label: 'Arm R clamps Mid-Shelf 16mm DFAA rib',
     });
     this.opQueue.push({
       kind: 'RELEASE',
@@ -1413,16 +1689,28 @@ export class FlatpackAssemblySimulation {
       panelId: 'shelf',
       newPanelStatus: 'HELD',
       expectedQuat: Q_IDENTITY,
+      openJawGapM: gShelfLeft.openJawGapM,
       duration: 0.15,
-      label: 'Arm L hands off Mid-Shelf to Arm R',
+      label: 'Arm L transfers Mid-Shelf hold to Arm R',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'LEFT',
-      targetTcp: { x: -0.10, y: 1.42, z: 0.08 },
+      targetTcp: vAdd(gShelfLeft.crestWorld, vScale(gShelfLeft.worldNormal, 0.14)),
+      targetFlangeMat: gShelfLeft.flangeMat,
+      jawGapM: gShelfLeft.openJawGapM,
+      approachingGraspPanel: 'shelf',
+      duration: 0.28,
+      label: 'Arm L withdraws fingers out of Mid-Shelf left pocket',
+      stepId: 'STEP_SUB_A_SHELF',
+    });
+    this.opQueue.push({
+      kind: 'MOVE_TCP',
+      arm: 'LEFT',
+      targetTcp: { x: -0.10, y: 1.44, z: 0.08 },
       targetFlangeMat: FRAME_DOWN_L,
-      duration: 0.35,
-      label: 'Arm L lifts clear above Left Gable',
+      duration: 0.3,
+      label: 'Arm L clears high above Left Gable',
       stepId: 'STEP_SUB_A_SHELF',
     });
 
@@ -1431,35 +1719,69 @@ export class FlatpackAssemblySimulation {
     this.enqueueFastenScrew('LEFT', 'S05', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_SUB_A_SHELF');
     this.enqueueFastenScrew('LEFT', 'S06', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_SUB_A_SHELF');
 
-    // Release Arm R -> shelf is now cantilevered rigidly by 2 Rapier Fixed joints onto side_l!
+    // Release Arm R -> Mid-Shelf cantilevered solidly on Sub-A!
     this.opQueue.push({
       kind: 'RELEASE',
       arm: 'RIGHT',
       panelId: 'shelf',
       newPanelStatus: 'SUBASSEMBLY',
       expectedQuat: Q_IDENTITY,
+      openJawGapM: gShelfRight.openJawGapM,
       duration: 0.18,
-      label: 'Arm R releases fastened Mid-Shelf (cantilevered solidly on Sub-A!)',
+      label: 'Arm R releases fastened Mid-Shelf',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: 0.22, y: 1.40, z: 0.06 },
+      targetTcp: vAdd(gShelfRight.crestWorld, vScale(gShelfRight.worldNormal, 0.14)),
+      targetFlangeMat: gShelfRight.flangeMat,
+      jawGapM: gShelfRight.openJawGapM,
+      approachingGraspPanel: 'shelf',
+      duration: 0.28,
+      label: 'Arm R withdraws fingers from Mid-Shelf right pocket',
+      stepId: 'STEP_SUB_A_SHELF',
+    });
+
+    // Edge-on wrist-cam seam verification of Sub-A (side_l <-> base & side_l <-> shelf)!
+    const subACamTcp: Vec3 = { x: 0.08, y: 1.28, z: -0.06 };
+    const subACamAim = buildFrameFromZ(vNorm(vSub({ x: -0.26, y: 1.11, z: 0.14 }, subACamTcp)), { x: 0, y: 1, z: 0 });
+    this.opQueue.push({
+      kind: 'MOVE_TCP',
+      arm: 'RIGHT',
+      targetTcp: subACamTcp,
+      targetFlangeMat: subACamAim,
+      duration: 0.4,
+      label: 'Sweep Arm R wrist-cam to edge-on vantage on Sub-A mating seams',
+      stepId: 'STEP_SUB_A_SHELF',
+    });
+    this.opQueue.push({
+      kind: 'VERIFY_SEAM',
+      id: 'CHK_SUB_A_SEAM',
+      arm: 'RIGHT',
+      method: 'EDGE_ON_WRIST_CAM',
+      screwIds: ['S03', 'S04', 'S05', 'S06'],
+      duration: 0.45,
+      stepId: 'STEP_SUB_A_SHELF',
+    });
+    this.opQueue.push({
+      kind: 'MOVE_TCP',
+      arm: 'RIGHT',
+      targetTcp: { x: 0.28, y: 1.44, z: 0.04 },
       targetFlangeMat: FRAME_DOWN_R,
-      duration: 0.32,
-      label: 'Arm R lifts clear of Mid-Shelf',
+      duration: 0.34,
+      label: 'Arm R clears upward toward parked Sub-B',
       stepId: 'STEP_SUB_A_SHELF',
     });
     this.opQueue.push({ kind: 'STEP_MARK', stepId: 'STEP_SUB_A_SHELF', status: 'DONE' });
 
     // =========================================================================
-    // PHASE 4: SUBASSEMBLY MARRIAGE (Lift & Wrist-Flip rigid Sub-B 180° around X -> slide -X onto Sub-A!)
+    // PHASE 5: SUBASSEMBLY MARRIAGE (Grip outer DFAA rib, flip 180°, slide -X onto clamped Sub-A!)
     // =========================================================================
     this.opQueue.push({
       kind: 'STEP_MARK',
       stepId: 'STEP_MARRIAGE',
       status: 'ACTIVE',
-      logMsg: 'Phase 4: Bimanual Marriage — lifting & flipping rigid Sub-B 180° around X, sliding (-X) onto Sub-A.',
+      logMsg: 'Phase 5: Bimanual Marriage — gripping Sub-B outer DFAA rib, flipping 180° & sliding (-X) onto clamped Sub-A.',
     });
 
     this.opQueue.push({
@@ -1472,16 +1794,18 @@ export class FlatpackAssemblySimulation {
       stepId: 'STEP_MARRIAGE',
     });
 
-    const sideRGraspOuter: Vec3 = { x: PANEL_T / 2, y: 0, z: 0 };
+    const sideROuterFeat = getGraspFeature('side_r', 'side_r_rib_outer');
     const sideRFinal = PANEL_MAP.side_r.finalPose;
+    const openOuterGap = openGapForFeature(sideROuterFeat);
 
-    // 4a. Lift HIGH OVER parked Sub-B gable (y=1.46) before descending outboard at x=+0.96 -> ZERO clipping!
+    // 5a. Clear HIGH over parked Sub-B gable before descending outboard into `side_r_rib_outer`!
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
       targetTcp: { x: subBParkSideRPose.pos.x + 0.11, y: 1.46, z: subBParkSideRPose.pos.z },
       targetFlangeMat: FRAME_TOWARD_LEFT,
-      duration: 0.5,
+      jawGapM: openOuterGap,
+      duration: 0.48,
       label: 'Clear high over parked Sub-B right gable',
       stepId: 'STEP_MARRIAGE',
     });
@@ -1490,14 +1814,14 @@ export class FlatpackAssemblySimulation {
       arm: 'RIGHT',
       targetTcp: { x: subBParkSideRPose.pos.x + 0.11, y: subBParkSideRPose.pos.y, z: subBParkSideRPose.pos.z },
       targetFlangeMat: FRAME_TOWARD_LEFT,
+      jawGapM: openOuterGap,
       duration: 0.35,
-      label: 'Descend outboard of parked Sub-B outer gable',
+      label: 'Align outboard of Sub-B outer DFAA rib pocket',
       resolveAtStart: () => {
-        const srPose = this.physics.getPanelPose('side_r');
-        const gWorld = poseLocalToWorld(srPose, sideRGraspOuter);
+        const g = computeFeatureGrasp(this.physics.getPanelPose('side_r'), sideROuterFeat);
         return {
-          targetTcp: { x: gWorld.x + 0.09, y: gWorld.y, z: gWorld.z },
-          targetFlangeMat: FRAME_TOWARD_LEFT,
+          targetTcp: vAdd(g.crestWorld, vScale(g.worldNormal, 0.095)),
+          targetFlangeMat: g.flangeMat,
         };
       },
       stepId: 'STEP_MARRIAGE',
@@ -1507,14 +1831,13 @@ export class FlatpackAssemblySimulation {
       arm: 'RIGHT',
       targetTcp: { x: subBParkSideRPose.pos.x + 0.01, y: subBParkSideRPose.pos.y, z: subBParkSideRPose.pos.z },
       targetFlangeMat: FRAME_TOWARD_LEFT,
+      jawGapM: openOuterGap,
+      approachingGraspPanel: 'side_r',
       duration: 0.3,
-      label: 'Clamp outer face of Sub-B right gable',
+      label: 'Insert fingers 13mm into Sub-B outer DFAA pocket',
       resolveAtStart: () => {
-        const srPose = this.physics.getPanelPose('side_r');
-        return {
-          targetTcp: poseLocalToWorld(srPose, sideRGraspOuter),
-          targetFlangeMat: FRAME_TOWARD_LEFT,
-        };
+        const g = computeFeatureGrasp(this.physics.getPanelPose('side_r'), sideROuterFeat);
+        return { targetTcp: g.seatedTcp, targetFlangeMat: g.flangeMat };
       },
       stepId: 'STEP_MARRIAGE',
     });
@@ -1522,99 +1845,99 @@ export class FlatpackAssemblySimulation {
       kind: 'GRASP',
       arm: 'RIGHT',
       panelId: 'side_r',
-      graspLocalOffset: sideRGraspOuter,
+      featureId: 'side_r_rib_outer',
       duration: 0.22,
-      label: 'Clamp rigid Sub-B (Right Gable + Top locked together)',
+      label: 'Clamp Sub-B outer 16mm DFAA steel rib',
     });
 
-    // 4b. Lift Sub-B high enough so its 0.22m half-height clears bench by > 100mm during 180° X flip!
-    const flipCenterPoseStart: Pose3D = {
-      pos: { x: 0.62, y: 1.24, z: CAB_CENTER_Z },
-      quat: Q_FLIP_X,
-    };
-    const flipCenterPoseEnd: Pose3D = {
-      pos: { x: 0.62, y: 1.24, z: CAB_CENTER_Z },
-      quat: Q_IDENTITY,
-    };
-    const frameFlipped180: Mat3 = mat3Mul(FRAME_TOWARD_LEFT, rotZ(Math.PI));
+    // 5b. Lift Sub-B high enough so its 0.22m half-height clears bench by > 100mm during 180° X flip!
+    const flipCenterPoseStart: Pose3D = { pos: { x: 0.62, y: 1.24, z: CAB_CENTER_Z }, quat: Q_FLIP_X };
+    const flipCenterPoseEnd: Pose3D = { pos: { x: 0.62, y: 1.24, z: CAB_CENTER_Z }, quat: Q_IDENTITY };
+    const gFlipStart = computeFeatureGrasp(flipCenterPoseStart, sideROuterFeat);
+    const gFlipEnd = computeFeatureGrasp(flipCenterPoseEnd, sideROuterFeat);
 
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: poseLocalToWorld(flipCenterPoseStart, sideRGraspOuter),
-      targetFlangeMat: FRAME_TOWARD_LEFT,
+      targetTcp: gFlipStart.seatedTcp,
+      targetFlangeMat: gFlipStart.flangeMat,
       duration: 0.55,
-      label: 'Lift rigid Sub-B to clear flip envelope',
+      label: 'Lift rigid Sub-B to clear 180° flip envelope',
       heldMasterPanel: 'side_r',
+      heldFeatureId: 'side_r_rib_outer',
       heldTargetPose: flipCenterPoseStart,
-      graspLocalOffset: sideRGraspOuter,
       stepId: 'STEP_MARRIAGE',
     });
-    // 4c. Smooth 180° flip around X (top flips from bottom -> top; brackets flip from top -> bottom!)
+    // 5c. Smooth 180° flip around X (jaws stay mathematically welded to `side_r_rib_outer`!)
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: poseLocalToWorld(flipCenterPoseEnd, sideRGraspOuter),
-      targetFlangeMat: frameFlipped180,
+      targetTcp: gFlipEnd.seatedTcp,
+      targetFlangeMat: gFlipEnd.flangeMat,
       duration: 0.9,
       label: 'Wrist-flip rigid Sub-B 180° upright (Top up, Corner Brackets down)',
       heldMasterPanel: 'side_r',
+      heldFeatureId: 'side_r_rib_outer',
       heldTargetPose: flipCenterPoseEnd,
-      graspLocalOffset: sideRGraspOuter,
       stepId: 'STEP_MARRIAGE',
     });
-    // 4d. Lower vertically to exact mating elevation (`y = sideRFinal.pos.y = 1.110`), still clear +0.34m to the right!
+    // 5d. Lower vertically to exact mating elevation (`y = sideRFinal.pos.y = 1.110`), clear +0.34m to the right!
     const preMatePose: Pose3D = {
       pos: { x: sideRFinal.pos.x + 0.34, y: sideRFinal.pos.y + 0.002, z: sideRFinal.pos.z },
       quat: Q_IDENTITY,
     };
+    const gPreMate = computeFeatureGrasp(preMatePose, sideROuterFeat);
+    const gFinalMate = computeFeatureGrasp(sideRFinal, sideROuterFeat);
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: poseLocalToWorld(preMatePose, sideRGraspOuter),
-      targetFlangeMat: frameFlipped180,
-      duration: 0.5,
+      targetTcp: gPreMate.seatedTcp,
+      targetFlangeMat: gPreMate.flangeMat,
+      duration: 0.48,
       label: 'Align upright Sub-B to horizontal mating corridor',
       heldMasterPanel: 'side_r',
+      heldFeatureId: 'side_r_rib_outer',
       heldTargetPose: preMatePose,
-      graspLocalOffset: sideRGraspOuter,
       stepId: 'STEP_MARRIAGE',
     });
-    // 4e. Slide rigid Sub-B horizontally along -X straight onto Sub-A (brackets glide cleanly across base below shelf!)
+    // 5e. Slide rigid Sub-B horizontally along -X straight onto pneumatically clamped Sub-A (0.3mm flush seam!)
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: poseLocalToWorld(sideRFinal, sideRGraspOuter),
-      targetFlangeMat: frameFlipped180,
-      duration: 0.7,
-      label: 'Mate rigid Sub-B horizontally (-X) onto Sub-A + Mid-Shelf',
+      targetTcp: gFinalMate.seatedTcp,
+      targetFlangeMat: gFinalMate.flangeMat,
+      duration: 0.68,
+      label: 'Mate rigid Sub-B horizontally (-X) flush onto clamped Sub-A',
       heldMasterPanel: 'side_r',
+      heldFeatureId: 'side_r_rib_outer',
       heldTargetPose: sideRFinal,
-      graspLocalOffset: sideRGraspOuter,
       stepId: 'STEP_MARRIAGE',
     });
 
-    // 4f. While Arm R stabilizes mated Sub-B from the outside (+X), Arm L drives S07 & S08 (side_l -> top)!
+    // 5f. While Arm R stabilizes mated Sub-B, Arm L drives S07 & S08 (side_l -> top)!
     this.enqueueFastenScrew('LEFT', 'S07', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_MARRIAGE');
     this.enqueueFastenScrew('LEFT', 'S08', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_MARRIAGE');
 
-    // Release Arm R (Sub-B is now structurally bolted to Sub-A via top!)
+    // Release Arm R & withdraw straight outboard along +X out of `side_r_rib_outer` pocket!
     this.opQueue.push({
       kind: 'RELEASE',
       arm: 'RIGHT',
       panelId: 'side_r',
       newPanelStatus: 'FASTENED',
       expectedQuat: Q_IDENTITY,
+      openJawGapM: openOuterGap,
       duration: 0.2,
       label: 'Arm R releases married Sub-B (carcass structurally locked)',
     });
     this.opQueue.push({
       kind: 'MOVE_TCP',
       arm: 'RIGHT',
-      targetTcp: { x: sideRFinal.pos.x + 0.14, y: sideRFinal.pos.y + 0.08, z: sideRFinal.pos.z },
-      targetFlangeMat: frameFlipped180,
-      duration: 0.35,
-      label: 'Arm R withdraws outboard of Right Gable',
+      targetTcp: vAdd(gFinalMate.crestWorld, vScale(gFinalMate.worldNormal, 0.13)),
+      targetFlangeMat: gFinalMate.flangeMat,
+      jawGapM: openOuterGap,
+      approachingGraspPanel: 'side_r',
+      duration: 0.32,
+      label: 'Arm R withdraws fingers out of Right Gable outer pocket',
       stepId: 'STEP_MARRIAGE',
     });
 
@@ -1630,17 +1953,15 @@ export class FlatpackAssemblySimulation {
     this.opQueue.push({ kind: 'STEP_MARK', stepId: 'STEP_MARRIAGE', status: 'DONE' });
 
     // =========================================================================
-    // PHASE 5: TIGHT INTERIOR CORNER BRACKETS (190mm lower bay -> 90° Right-Angle Driver Tool Switch!)
+    // PHASE 6: TIGHT INTERIOR CORNER BRACKETS (190mm lower bay -> 90° Right-Angle Driver!)
     // =========================================================================
     this.opQueue.push({
       kind: 'STEP_MARK',
       stepId: 'STEP_CORNER',
       status: 'ACTIVE',
-      logMsg: 'Phase 5: Evaluating Inline Driver accessibility inside 190mm lower bay for corner brackets S11–S12.',
+      logMsg: 'Phase 6: Evaluating Inline Driver accessibility inside 190mm lower bay for corner brackets S11–S12.',
     });
 
-    // Explicitly run geometric collision accessibility check for INLINE_DRIVER on S11!
-    // In INLINE_BLOCKED ablation mode, this halts cleanly with live red shelf collision highlight!
     this.opQueue.push({
       kind: 'CHECK_ACCESS',
       arm: 'RIGHT',
@@ -1651,10 +1972,8 @@ export class FlatpackAssemblySimulation {
     });
 
     if (mode !== 'INLINE_BLOCKED') {
-      // Swap Arm R at waist toolbelt from INLINE_DRIVER -> 90° RIGHT_ANGLE_DRIVER!
       this.enqueueToolSwap('RIGHT', 'RIGHT_ANGLE_DRIVER', 'STEP_CORNER');
 
-      // Verify RIGHT_ANGLE_DRIVER clears shelf (+100mm) & side_r (+16mm) inside the 190mm bay!
       this.opQueue.push({
         kind: 'CHECK_ACCESS',
         arm: 'RIGHT',
@@ -1664,66 +1983,114 @@ export class FlatpackAssemblySimulation {
         stepId: 'STEP_CORNER',
       });
 
-      // Thread 90° Right-Angle Corner Driver into lower bay & drive S11 & S12 straight down (-Y) into base!
       this.enqueueFastenScrew('RIGHT', 'S11', 'RIGHT_ANGLE_DRIVER', { x: 0, y: 0, z: 1 }, 'STEP_CORNER');
       this.enqueueFastenScrew('RIGHT', 'S12', 'RIGHT_ANGLE_DRIVER', { x: 0, y: 0, z: 1 }, 'STEP_CORNER');
 
       this.opQueue.push({ kind: 'STEP_MARK', stepId: 'STEP_CORNER', status: 'DONE' });
 
       // =======================================================================
-      // PHASE 6: REAR SHEAR PANEL (`back`) & PERIMETER SQUARING (S13–S16 along +Z)
+      // PHASE 7: REAR SHEAR PANEL (`back`) + EDGE-ON SEAM-GAP FAULT RECOVERY!
       // =======================================================================
       this.opQueue.push({
         kind: 'STEP_MARK',
         stepId: 'STEP_BACK',
         status: 'ACTIVE',
-        logMsg: 'Phase 6: Installing Rear Shear Panel (back) flush against rear carcass & squaring with S13–S16.',
+        logMsg:
+          mode === 'FULL_RECOVERY'
+            ? 'Phase 7: Seating Rear Shear Panel via DFAA pocket & verifying back↔gable seam edge-on (proud-seam fault armed).'
+            : 'Phase 7: Seating Rear Shear Panel flush via DFAA pocket & verifying back↔gable seam edge-on.',
       });
 
-      // Arm R swaps from RIGHT_ANGLE_DRIVER back to INLINE_DRIVER while Arm L picks `back` from left bench!
       this.enqueueToolSwap('RIGHT', 'INLINE_DRIVER', 'STEP_BACK');
 
-      // Pick `back` (last remaining panel lying flat at x=-0.94),
-      // lift & rotate upright (`Q_IDENTITY`), bring cleanly behind carcass (`z = -0.017`)!
       const backFinal = PANEL_MAP.back.finalPose;
-      const backGraspLocal: Vec3 = { x: -0.18, y: 0.04, z: -0.006 }; // cleanly on left side of rear face (-Z)!
+      const backInitialPose: Pose3D =
+        mode === 'FULL_RECOVERY'
+          ? {
+              pos: { x: backFinal.pos.x, y: backFinal.pos.y, z: backFinal.pos.z - 0.008 },
+              quat: Q_IDENTITY,
+            }
+          : backFinal;
+
       this.enqueuePickAndPlacePanel({
         arm: 'LEFT',
         panelId: 'back',
-        graspLocal: backGraspLocal,
-        pickFrame: FRAME_DOWN_L,
-        placePose: backFinal,
-        placeFrame: FRAME_TOWARD_FRONT,
+        featureId: 'back_rib_left',
+        placePose: backInitialPose,
+        approachOffset: { x: 0, y: 0.02, z: -0.095 },
         liftY: 1.24,
         keepHolding: true,
         stepId: 'STEP_BACK',
       });
 
-      // While Arm L holds `back` flush against rear carcass on the left, Arm R drives S13 & S14 (+Z)!
+      // Position Arm R wrist-cam at grazing EDGE-ON vantage looking straight down the back <-> side_r seam!
+      this.opQueue.push({
+        kind: 'MOVE_TCP',
+        arm: 'RIGHT',
+        targetTcp: { x: 0.44, y: 1.18, z: -0.02 },
+        targetFlangeMat: FRAME_TOWARD_LEFT,
+        duration: 0.45,
+        label: 'Position Arm R wrist-cam edge-on along back ↔ side_r mating seam',
+        stepId: 'STEP_BACK',
+      });
+      this.opQueue.push({
+        kind: 'VERIFY_SEAM',
+        id: 'CHK_BACK_SEAM',
+        arm: 'RIGHT',
+        method: 'EDGE_ON_WRIST_CAM',
+        screwIds: ['S13', 'S14'],
+        duration: 0.5,
+        stepId: 'STEP_BACK',
+        expectFaultAndRecover:
+          mode === 'FULL_RECOVERY'
+            ? {
+                holdArm: 'LEFT',
+                panelId: 'back',
+                featureId: 'back_rib_left',
+                flushPose: backFinal,
+              }
+            : undefined,
+      });
+
+      // Only AFTER edge-on verification passes (<= 1.5 mm!), drive S13 & S14 (+Z)!
       this.enqueueFastenScrew('RIGHT', 'S13', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_BACK');
       this.enqueueFastenScrew('RIGHT', 'S14', 'INLINE_DRIVER', { x: 0, y: 1, z: 0 }, 'STEP_BACK');
 
-      // Now `back` is structurally fastened to `side_r` via 2 real Rapier Fixed joints -> Arm L can safely release!
+      // Release Arm L & retract straight rearward (-Z = +worldNormal) out of `back_rib_left` pocket!
+      const backFeat = getGraspFeature('back', 'back_rib_left');
+      const gBackFinal = computeFeatureGrasp(backFinal, backFeat);
       this.opQueue.push({
         kind: 'RELEASE',
         arm: 'LEFT',
         panelId: 'back',
         newPanelStatus: 'FASTENED',
         expectedQuat: Q_IDENTITY,
+        openJawGapM: gBackFinal.openJawGapM,
         duration: 0.2,
-        label: 'Arm L releases back panel (held solidly by S13–S14)',
+        label: 'Arm L releases back panel (locked flush by S13–S14)',
       });
       this.opQueue.push({
         kind: 'MOVE_TCP',
         arm: 'LEFT',
-        targetTcp: { x: -0.44, y: 1.26, z: -0.18 },
+        targetTcp: vAdd(gBackFinal.crestWorld, vScale(gBackFinal.worldNormal, 0.12)),
+        targetFlangeMat: gBackFinal.flangeMat,
+        jawGapM: gBackFinal.openJawGapM,
+        approachingGraspPanel: 'back',
+        duration: 0.3,
+        label: 'Arm L withdraws fingers out of back panel DFAA pocket',
+        stepId: 'STEP_BACK',
+      });
+      this.opQueue.push({
+        kind: 'MOVE_TCP',
+        arm: 'LEFT',
+        targetTcp: { x: -0.44, y: 1.24, z: -0.18 },
         targetFlangeMat: FRAME_TOWARD_FRONT,
-        duration: 0.4,
+        duration: 0.34,
         label: 'Arm L retracts to left rear corridor',
         stepId: 'STEP_BACK',
       });
 
-      // Arm R swaps back to PARALLEL_GRIPPER so Arm L can equip INLINE_DRIVER & drive S15 & S16 (+Z)!
+      // Arm R returns INLINE_DRIVER so Arm L can drive S15 & S16 (+Z)!
       this.enqueueToolSwap('RIGHT', 'PARALLEL_GRIPPER', 'STEP_BACK');
       this.enqueueHome('RIGHT', 0.45, 'STEP_BACK');
       this.enqueueToolSwap('LEFT', 'INLINE_DRIVER', 'STEP_BACK');
@@ -1734,36 +2101,42 @@ export class FlatpackAssemblySimulation {
       this.opQueue.push({ kind: 'STEP_MARK', stepId: 'STEP_BACK', status: 'DONE' });
 
       // =======================================================================
-      // PHASE 7: TOOL RETURN & GRAVITY STABILITY QA CERTIFICATION
+      // PHASE 8: UNCLAMP PLATEN & FREE-STANDING GRAVITY STABILITY CERTIFICATION
       // =======================================================================
       this.opQueue.push({
         kind: 'STEP_MARK',
         stepId: 'STEP_QA',
         status: 'ACTIVE',
-        logMsg: 'Phase 7: Docking tools at waist belt and certifying full-cabinet gravity stability under Rapier3D.',
+        logMsg: 'Phase 8: Retracting pneumatic platen clamps & certifying free-standing gravity stability.',
       });
       this.enqueueToolSwap('LEFT', 'PARALLEL_GRIPPER', 'STEP_QA');
       this.enqueueHome('LEFT', 0.5, 'STEP_QA');
       this.enqueueHome('RIGHT', 0.4, 'STEP_QA');
       this.opQueue.push({
+        kind: 'PLATEN_CLAMP',
+        engaged: false,
+        label: 'Pneumatic platen clamps retracted — cabinet 100% free-standing',
+      });
+      this.opQueue.push({
         kind: 'WAIT_PHYSICS',
         duration: 0.85,
-        label: 'Verifying static equilibrium under -9.81 m/s² gravity (16 Rapier joints)',
+        label: 'Certifying free-standing static equilibrium under -9.81 m/s² gravity (16 Rapier joints)',
         stepId: 'STEP_QA',
       });
       this.opQueue.push({
         kind: 'STEP_MARK',
         stepId: 'STEP_QA',
         status: 'DONE',
-        logMsg: 'CERTIFIED: 6/6 panels assembled, 16/16 screws seated, 0 clipping violations, gravity-stable!',
+        logMsg:
+          'CERTIFIED: 6/6 panels flush (≤1.5mm), 16/16 screws seated, 0 air-pinches, 0 clipping violations, gravity-stable!',
       });
     }
   }
 
   /**
    * Ablation Mode: NAIVE_COLLAPSE
-   * Places Base flat, then stands Left Gable and Right Gable upright WITHOUT active holding or fastening —
-   * demonstrating genuine Rapier3D gravitational collapse!
+   * Places Base flat (no platen clamp), then stands Left Gable upright WITHOUT active holding or fastening —
+   * demonstrating genuine Rapier3D gravitational collapse while still using verified DFAA grasps!
    */
   private buildNaiveCollapsePlan(): void {
     this.steps = [
@@ -1771,7 +2144,7 @@ export class FlatpackAssemblySimulation {
         id: 'NAIVE_1',
         phase: 'NAIVE',
         label: '1. Place Base Panel on Datum Platen',
-        detail: 'Flat base rests stably on platen under gravity.',
+        detail: 'Flat base rests stably on platen under gravity (no clamps).',
         status: 'PENDING',
         progress: 0,
       },
@@ -1803,10 +2176,8 @@ export class FlatpackAssemblySimulation {
     this.enqueuePickAndPlacePanel({
       arm: 'LEFT',
       panelId: 'base',
-      graspLocal: { x: 0, y: PANEL_T / 2, z: 0 },
-      pickFrame: FRAME_DOWN_L,
+      featureId: 'base_rib_center',
       placePose: PANEL_MAP.base.finalPose,
-      placeFrame: FRAME_DOWN_L,
       liftY: 1.08,
       keepHolding: false,
       releasedStatus: 'PLACED_UNFASTENED',
@@ -1823,14 +2194,11 @@ export class FlatpackAssemblySimulation {
     this.enqueuePickAndPlacePanel({
       arm: 'LEFT',
       panelId: 'side_l',
-      graspLocal: { x: PANEL_T / 2, y: 0, z: 0 },
-      pickFrame: FRAME_DOWN_L,
+      featureId: 'side_l_rib_inner',
       placePose: PANEL_MAP.side_l.finalPose,
-      placeFrame: FRAME_TOWARD_LEFT,
       liftY: 1.18,
       keepHolding: false,
       releasedStatus: 'PLACED_UNFASTENED',
-      // Subtle realistic 0.45 rad/s placement micro-vibration on a 20mm edge -> Rapier gravity immediately topples it!
       perturbNaive: { wx: 0.04, wz: -0.65 },
       stepId: 'NAIVE_2',
     });
@@ -1945,6 +2313,30 @@ export class FlatpackAssemblySimulation {
       return;
     }
 
+    if (op.kind === 'PLATEN_CLAMP') {
+      if (op.engaged && op.panelId) {
+        this.physics.engagePlatenClamp(op.panelId);
+      } else {
+        this.physics.releasePlatenClamp();
+      }
+      this.log('INFO', 'Platen', op.label);
+      if (this.opQueue.length > 0) this.startNextOp();
+      return;
+    }
+
+    if (op.kind === 'HEAD_CAM') {
+      this.headCam = {
+        active: op.active,
+        origin: { ...HEAD_CAM_POS },
+        target: op.target ? { ...op.target } : { ...this.headCam.target },
+        status: op.status,
+        label: op.label,
+      };
+      if (op.target) this.headLookTarget = { ...op.target };
+      if (this.opQueue.length > 0) this.startNextOp();
+      return;
+    }
+
     if (op.kind === 'SET_TOOL') {
       const arm = this.arms[op.arm];
       const oldHolster = holsterIdForTool(op.arm, arm.activeTool);
@@ -1954,9 +2346,9 @@ export class FlatpackAssemblySimulation {
       arm.activeTool = op.tool;
       arm.driverStatus = op.tool === 'PARALLEL_GRIPPER' ? 'OFF' : 'READY';
       arm.spindleRpm = 0;
+      arm.approachingGraspPanel = null;
       arm.actionLabel = op.label;
       this.toolSwaps++;
-      // Refresh FK capsules with new tool geometry immediately
       arm.chain = computeArmFK(op.arm, arm.chain.q, op.tool, arm.chain.swivelPsi);
       this.log('INFO', `Arm-${op.arm[0]}`, `Toolbelt swap complete → equipped ${op.tool} (total swaps: ${this.toolSwaps}).`);
       if (this.opQueue.length > 0) this.startNextOp();
@@ -2005,8 +2397,7 @@ export class FlatpackAssemblySimulation {
           this.setStepStatus(op.stepId, 'FAILED');
           this.missionHaltedReason = `INLINE_DRIVER geometrically blocked on ${op.screwId} (${check.clearanceMm.toFixed(1)} mm interference with ${check.blockedBy ?? 'shelf'} inside 190mm bay). Switch to 90° Right-Angle Driver required.`;
           this.log('FAULT', 'Planner', `HALTED (zero-clipping interlock): ${this.missionHaltedReason}`);
-          // Hover cleanly above top panel pointing down toward the blocked lower-bay corner!
-          const blockedHover: Vec3 = { x: entryWorld.x, y: 1.40, z: entryWorld.z };
+          const blockedHover: Vec3 = { x: entryWorld.x, y: 1.4, z: entryWorld.z };
           this.solveAndApplyArmPose(op.arm, blockedHover, FRAME_DOWN_R);
           this.arms[op.arm].driverStatus = 'FAULT';
           this.arms[op.arm].actionLabel = `BLOCKED by ${check.blockedBy ?? 'shelf'} (${check.clearanceMm.toFixed(0)} mm)`;
@@ -2033,9 +2424,14 @@ export class FlatpackAssemblySimulation {
       const arm = this.arms[op.arm];
       arm.actionLabel = op.label;
       arm.bitTouchPanel = op.bitTouchPanel ?? null;
+      arm.approachingGraspPanel = op.approachingGraspPanel ?? null;
       arm.spindleRpm = op.spindleRpm ?? 0;
       rt.startTcp = { ...arm.chain.tcpPose.pos };
       rt.startFlangeQuat = { ...arm.chain.flangePose.quat };
+      if (op.jawGapM !== undefined) {
+        rt.startJawGapM = arm.jawGapM;
+        rt.targetJawGapM = op.jawGapM;
+      }
 
       let tTcp = op.targetTcp;
       let tMat = op.targetFlangeMat;
@@ -2051,15 +2447,23 @@ export class FlatpackAssemblySimulation {
       if (op.heldMasterPanel && tHeld) {
         rt.startHeldPose = this.physics.getPanelPose(op.heldMasterPanel);
         rt.targetHeldPose = tHeld;
+        if (op.heldFeatureId) {
+          rt.heldFeature = getGraspFeature(op.heldMasterPanel, op.heldFeatureId);
+        }
       }
       this.headLookTarget = { ...tTcp };
     } else if (op.kind === 'GRASP') {
       const arm = this.arms[op.arm];
+      const feature = getGraspFeature(op.panelId, op.featureId);
       arm.actionLabel = op.label;
+      rt.startJawGapM = arm.jawGapM;
+      rt.targetJawGapM = feature.ribWidthM;
       const connected = this.physics.getConnectedComponent(op.panelId);
       arm.holdingPanelIds = connected;
       arm.heldMasterPanel = op.panelId;
-      arm.graspLocalOffset = { ...op.graspLocalOffset };
+      arm.engagedFeatureId = feature.id;
+      arm.heldFeature = feature;
+      arm.approachingGraspPanel = null;
       arm.heldRelativeOffsets = this.physics.captureRelativeOffsets(op.panelId);
       this.physics.setSubassemblyKinematic(connected, true);
       for (const pid of connected) {
@@ -2069,9 +2473,10 @@ export class FlatpackAssemblySimulation {
     } else if (op.kind === 'RELEASE') {
       const arm = this.arms[op.arm];
       arm.actionLabel = op.label;
+      rt.startJawGapM = arm.jawGapM;
+      rt.targetJawGapM = op.openJawGapM ?? 0.042;
       const otherArm = this.arms[op.arm === 'LEFT' ? 'RIGHT' : 'LEFT'];
       const connected = this.physics.getConnectedComponent(op.panelId);
-      // Only switch panels back to Dynamic if the OTHER arm isn't holding them (bimanual handoff!)
       const otherHoldingAny = connected.some((pid) => otherArm.holdingPanelIds.includes(pid));
       if (!otherHoldingAny) {
         this.physics.setSubassemblyKinematic(connected, false);
@@ -2092,6 +2497,10 @@ export class FlatpackAssemblySimulation {
       }
       arm.holdingPanelIds = [];
       arm.heldMasterPanel = null;
+      arm.engagedFeatureId = null;
+      arm.heldFeature = null;
+      // Keep jaws-only exemption active while opening fingers inside the DFAA pocket / over gable edge!
+      arm.approachingGraspPanel = op.panelId;
       arm.heldRelativeOffsets.clear();
     } else if (op.kind === 'VISION_LOCK') {
       const arm = this.arms[op.arm];
@@ -2124,10 +2533,59 @@ export class FlatpackAssemblySimulation {
           `Overhead camera occluded by shelf for ${op.screwId} → wrist-cam inside lower bay locked pilot hole (±0.18 mm).`,
         );
       }
+    } else if (op.kind === 'VERIFY_SEAM') {
+      let worstGapMm = 0;
+      let sumX = 0;
+      let sumY = 0;
+      let sumZ = 0;
+      for (const sid of op.screwIds) {
+        const g = this.physics.measureScrewSeamGapMm(sid);
+        if (g > worstGapMm) worstGapMm = g;
+        const { entryWorld } = screwWorldPose(this.physics, sid);
+        sumX += entryWorld.x;
+        sumY += entryWorld.y;
+        sumZ += entryWorld.z;
+      }
+      const n = Math.max(1, op.screwIds.length);
+      const targetWorld: Vec3 = { x: sumX / n, y: sumY / n, z: sumZ / n };
+      rt.verifyGapMm = worstGapMm;
+      rt.verifyTargetWorld = targetWorld;
+      this.headLookTarget = { ...targetWorld };
+
+      if (op.method === 'ROTATE_TO_HEAD_CAM') {
+        this.headCam = {
+          active: true,
+          origin: { ...HEAD_CAM_POS },
+          target: targetWorld,
+          status: 'INSPECTING',
+          label: `Inspecting Sub-B seam (${worstGapMm.toFixed(1)} mm)`,
+        };
+      } else if (op.arm) {
+        const arm = this.arms[op.arm];
+        arm.actionLabel = `Edge-on wrist-cam seam sweep (${op.screwIds.join('/')})`;
+        arm.wristCam = {
+          active: true,
+          origin: this.getWristCamOrigin(arm),
+          target: targetWorld,
+          status: 'SCANNING',
+          errorMm: worstGapMm,
+          occludedBy: null,
+        };
+      }
     } else if (op.kind === 'DRIVE_SCREW') {
       const arm = this.arms[op.arm];
       const spec = SCREW_MAP[op.screwId];
       const sc = this.screws.get(op.screwId)!;
+
+      // HARD PRE-FASTEN SEAM-GAP INTERLOCK: NEVER drive or lock a screw across > 1.5 mm of empty air!
+      const liveGapMm = this.physics.measureScrewSeamGapMm(op.screwId);
+      if (liveGapMm > 1.5) {
+        this.missionHaltedReason = `SEAM_GAP_INTERLOCK: Refused to drive ${op.screwId} across ${liveGapMm.toFixed(1)} mm gap (> 1.5 mm) between ${spec.entryPanelId} and ${spec.targetPanelId}.`;
+        this.log('FAULT', 'Interlock', this.missionHaltedReason);
+        arm.driverStatus = 'FAULT';
+        return;
+      }
+
       const { entryWorld, axisWorld, screwQuat } = screwWorldPose(this.physics, op.screwId);
       rt.screwEntryWorld = entryWorld;
       rt.screwAxisWorld = axisWorld;
@@ -2163,20 +2621,31 @@ export class FlatpackAssemblySimulation {
     rt.elapsed += dt;
 
     if (op.kind === 'MOVE_TCP') {
+      const arm = this.arms[op.arm];
       const u = smoothStep(rt.elapsed / Math.max(0.05, op.duration));
-      const fQuat = quatSlerp(rt.startFlangeQuat, rt.targetFlangeQuat, u);
-      const fMat = quatToMat3(fQuat);
+      if (rt.startJawGapM !== undefined && rt.targetJawGapM !== undefined) {
+        arm.jawGapM = rt.startJawGapM + (rt.targetJawGapM - rt.startJawGapM) * u;
+        arm.gripperOpen = jawGapToNormalized(arm.jawGapM);
+      }
 
       let tcp: Vec3;
-      if (op.heldMasterPanel && rt.startHeldPose && rt.targetHeldPose && op.graspLocalOffset) {
+      let fMat: Mat3;
+      if (op.heldMasterPanel && rt.startHeldPose && rt.targetHeldPose && rt.heldFeature) {
         const curHeldPose: Pose3D = {
           pos: lerpVec3(rt.startHeldPose.pos, rt.targetHeldPose.pos, u),
           quat: quatSlerp(rt.startHeldPose.quat, rt.targetHeldPose.quat, u),
         };
-        this.physics.moveKinematicSubassembly(curHeldPose, this.arms[op.arm].heldRelativeOffsets);
-        tcp = poseLocalToWorld(curHeldPose, op.graspLocalOffset);
+        this.physics.moveKinematicSubassembly(curHeldPose, arm.heldRelativeOffsets);
+        const g = computeFeatureGrasp(curHeldPose, rt.heldFeature);
+        tcp = g.seatedTcp;
+        fMat = g.flangeMat;
+        if (this.headCam.active) {
+          this.headCam.target = poseLocalToWorld(curHeldPose, { x: 0.25, y: 0.04, z: 0 });
+          this.headLookTarget = { ...this.headCam.target };
+        }
       } else {
         tcp = lerpVec3(rt.startTcp, rt.targetTcp, u);
+        fMat = quatToMat3(quatSlerp(rt.startFlangeQuat, rt.targetFlangeQuat, u));
       }
 
       this.solveAndApplyArmPose(op.arm, tcp, fMat);
@@ -2188,16 +2657,49 @@ export class FlatpackAssemblySimulation {
     }
 
     if (op.kind === 'GRASP') {
+      const arm = this.arms[op.arm];
       const u = Math.min(1, rt.elapsed / op.duration);
-      this.arms[op.arm].gripperOpen = 1 - u * 0.72;
-      if (rt.elapsed >= op.duration) this.activeOp = null;
+      const startG = rt.startJawGapM ?? 0.042;
+      const targetG = rt.targetJawGapM ?? 0.016;
+      arm.jawGapM = startG + (targetG - startG) * u;
+      arm.gripperOpen = jawGapToNormalized(arm.jawGapM);
+      if (rt.elapsed >= op.duration) {
+        arm.jawGapM = targetG;
+        arm.gripperOpen = jawGapToNormalized(arm.jawGapM);
+        const feature = getGraspFeature(op.panelId, op.featureId);
+        const check = validateDfaaGrasp(
+          arm.chain,
+          this.physics.getPanelPose(op.panelId),
+          feature,
+          arm.jawGapM,
+        );
+        if (check.valid) {
+          this.verifiedGrasps++;
+        } else {
+          this.invalidGrasps++;
+          this.log(
+            'FAULT',
+            'GraspCheck',
+            `Invalid grasp on ${op.panelId}.${op.featureId}: ${check.reason}`,
+          );
+        }
+        this.activeOp = null;
+      }
       return;
     }
 
     if (op.kind === 'RELEASE') {
+      const arm = this.arms[op.arm];
       const u = Math.min(1, rt.elapsed / op.duration);
-      this.arms[op.arm].gripperOpen = 0.28 + u * 0.72;
-      if (rt.elapsed >= op.duration) this.activeOp = null;
+      const startG = rt.startJawGapM ?? 0.016;
+      const targetG = rt.targetJawGapM ?? 0.042;
+      arm.jawGapM = startG + (targetG - startG) * u;
+      arm.gripperOpen = jawGapToNormalized(arm.jawGapM);
+      if (rt.elapsed >= op.duration) {
+        arm.jawGapM = targetG;
+        arm.gripperOpen = jawGapToNormalized(arm.jawGapM);
+        this.activeOp = null;
+      }
       return;
     }
 
@@ -2209,6 +2711,102 @@ export class FlatpackAssemblySimulation {
       }
       if (rt.elapsed >= op.duration) {
         arm.wristCam.active = false;
+        this.activeOp = null;
+      }
+      return;
+    }
+
+    if (op.kind === 'VERIFY_SEAM') {
+      const gapMm = rt.verifyGapMm ?? 0;
+      const passed = gapMm <= 1.5;
+      if (op.arm) {
+        const arm = this.arms[op.arm];
+        arm.wristCam.origin = this.getWristCamOrigin(arm);
+        if (rt.elapsed >= op.duration * 0.45) {
+          arm.wristCam.status = passed ? 'LOCKED' : 'SEAM_FAULT';
+        }
+      } else if (op.method === 'ROTATE_TO_HEAD_CAM' && rt.elapsed >= op.duration * 0.55) {
+        this.headCam.status = passed ? 'VERIFIED' : 'SEAM_FAULT';
+      }
+
+      if (rt.elapsed >= op.duration) {
+        const firstSpec = SCREW_MAP[op.screwIds[0]];
+        const result: SeamCheckResult = {
+          id: op.id,
+          panelA: firstSpec.entryPanelId,
+          panelB: firstSpec.targetPanelId,
+          gapMm: Number(gapMm.toFixed(2)),
+          passed,
+          method: op.method,
+          timeSec: Number(this.timeSec.toFixed(2)),
+        };
+        this.seamChecks.push(result);
+        this.lastSeamCheck = result;
+
+        const src = op.method === 'ROTATE_TO_HEAD_CAM' ? 'HeadStereo' : `WristCam-${op.arm?.[0] ?? 'R'}`;
+        if (passed) {
+          this.verificationsPassed++;
+          if (op.isRecheck) {
+            this.seamFaultsRecovered++;
+            this.setStepStatus(op.stepId, 'ACTIVE');
+            const pm = this.panelMeta.get(firstSpec.entryPanelId);
+            if (pm) pm.faultHighlighted = false;
+            this.log(
+              'PASS',
+              src,
+              `RE-VERIFY PASSED (${result.panelA} ↔ ${result.panelB}): seam now ${gapMm.toFixed(2)} mm ≤ 1.5 mm — interlock cleared!`,
+            );
+          } else {
+            this.log(
+              'PASS',
+              src,
+              `Multi-view verify PASSED (${result.panelA} ↔ ${result.panelB}): measured ${gapMm.toFixed(2)} mm ≤ 1.5 mm.`,
+            );
+          }
+          if (op.arm) this.arms[op.arm].wristCam.active = false;
+        } else {
+          const pm = this.panelMeta.get(firstSpec.entryPanelId);
+          if (pm) pm.faultHighlighted = true;
+          this.setStepStatus(op.stepId, 'RECOVERING');
+          this.log(
+            'WARN',
+            src,
+            `SEAM_GAP_FAULT (${result.panelA} ↔ ${result.panelB}): edge-on scan measured ${gapMm.toFixed(1)} mm (> 1.5 mm)! Halting fastener — commanding press-flush re-seat!`,
+          );
+
+          if (op.expectFaultAndRecover) {
+            const rec = op.expectFaultAndRecover;
+            const feat = getGraspFeature(rec.panelId, rec.featureId);
+            const gFlush = computeFeatureGrasp(rec.flushPose, feat);
+            const recoveryOps: TaskOp[] = [
+              {
+                kind: 'MOVE_TCP',
+                arm: rec.holdArm,
+                targetTcp: gFlush.seatedTcp,
+                targetFlangeMat: gFlush.flangeMat,
+                duration: 0.55,
+                label: `Compliant press-flush re-seat of ${rec.panelId} (+${gapMm.toFixed(1)}mm → flush)`,
+                heldMasterPanel: rec.panelId,
+                heldFeatureId: rec.featureId,
+                heldTargetPose: rec.flushPose,
+                stepId: op.stepId,
+              },
+              {
+                kind: 'VERIFY_SEAM',
+                id: `${op.id}_RECHECK`,
+                arm: op.arm,
+                method: op.method,
+                screwIds: op.screwIds,
+                duration: 0.42,
+                stepId: op.stepId,
+                isRecheck: true,
+              },
+            ];
+            this.opQueue.unshift(...recoveryOps);
+          } else {
+            this.missionHaltedReason = `SEAM_VERIFY_FAILED: ${result.panelA} ↔ ${result.panelB} gap ${gapMm.toFixed(1)} mm exceeds 1.5 mm tolerance.`;
+          }
+        }
         this.activeOp = null;
       }
       return;
@@ -2249,17 +2847,14 @@ export class FlatpackAssemblySimulation {
     const axisWorld = rt.screwAxisWorld!;
     const fMat = buildDriverFlangeFrame(op.tool, axisWorld, op.barrelDir);
 
-    // Check if a realistic failure is armed for this screw in FULL_RECOVERY mode!
     const scriptedFault: FastenerFaultType =
       this.mode === 'FULL_RECOVERY' && !sc.faultConsumed && spec.scriptedFault
         ? spec.scriptedFault
         : 'NONE';
 
-    // Handle active CAM_OUT inline recovery sub-state machine (back-off -> compliant spiral re-seat -> resume)
     if (rt.camOutRecoveryPhase && rt.camOutRecoveryPhase > 0) {
       rt.camOutTimer = (rt.camOutTimer ?? 0) + dt;
       if (rt.camOutRecoveryPhase === 1) {
-        // Back off 16mm along -axis
         arm.spindleRpm = 0;
         const backU = smoothStep(rt.camOutTimer / 0.35);
         const backDist = 0.016 * backU;
@@ -2273,7 +2868,6 @@ export class FlatpackAssemblySimulation {
         return;
       }
       if (rt.camOutRecoveryPhase === 2) {
-        // Compliant spiral XY search perpendicular to drive axis under gentle 12 N axial preload!
         const sU = Math.min(1, rt.camOutTimer / 0.55);
         const rad = 0.004 * (1 - sU);
         const theta = sU * Math.PI * 5;
@@ -2302,13 +2896,11 @@ export class FlatpackAssemblySimulation {
       }
     }
 
-    // Normal rundown progression (with realistic spiral-engage during first 15% of duration)
     const engageTime = 0.22;
     const driveDur = Math.max(0.5, op.duration - engageTime);
     const driveT = Math.max(0, Math.min(1, (rt.elapsed - engageTime) / driveDur));
 
     if (rt.elapsed < engageTime) {
-      // Initial compliant engagement at pilot hole
       sc.state = 'ENGAGING';
       arm.spindleRpm = 90;
       const eU = rt.elapsed / engageTime;
@@ -2324,7 +2916,6 @@ export class FlatpackAssemblySimulation {
       return;
     }
 
-    // Check SCREW_POP_OUT trigger at driveDepth ~ 0.16!
     if (scriptedFault === 'SCREW_POP_OUT' && driveT >= 0.16) {
       sc.faultConsumed = true;
       sc.state = 'POPPED_OUT';
@@ -2335,7 +2926,6 @@ export class FlatpackAssemblySimulation {
       this.popOutsDetected++;
       this.setStepStatus(op.stepId, 'RECOVERING');
 
-      // Spawn a REAL dynamic Rapier screw rigid body that visibly pops off the bit and bounces to rest on the workbench!
       const ejectPos = vAdd(entryWorld, vScale(axisWorld, -spec.lengthM * 0.65));
       const ejectVel: Vec3 = {
         x: -axisWorld.x * 0.26 + 0.08,
@@ -2344,7 +2934,6 @@ export class FlatpackAssemblySimulation {
       };
       this.physics.spawnPoppedScrew(op.screwId, ejectPos, rt.screwStartQuat!, ejectVel, spec.lengthM, spec.radiusM);
 
-      // Record sharp drop to 0 N·m / 0 N on Torque-Angle oscilloscope!
       const curAngle = driveT * 1440;
       this.torqueTrace.push({
         timeSec: this.timeSec,
@@ -2361,12 +2950,11 @@ export class FlatpackAssemblySimulation {
         `SCREW POP-OUT on ${op.screwId}! Fz dropped 24→0 N, T(θ) flatlined 0.06 N·m — screw ejected to bench. Retracting to reload spare M5 screw from toolbelt!`,
       );
 
-      // Dynamically inject full autonomous recovery ops at the FRONT of the queue!
       const recoveryOps: TaskOp[] = [
         {
           kind: 'MOVE_TCP',
           arm: op.arm,
-          targetTcp: vAdd(entryWorld, vScale(axisWorld, -0.10)),
+          targetTcp: vAdd(entryWorld, vScale(axisWorld, -0.1)),
           targetFlangeMat: fMat,
           duration: 0.4,
           label: `Retract after ${op.screwId} pop-out`,
@@ -2406,7 +2994,6 @@ export class FlatpackAssemblySimulation {
       return;
     }
 
-    // Check CAM_OUT trigger at driveT ~ 0.44!
     if (scriptedFault === 'CAM_OUT' && driveT >= 0.44) {
       sc.faultConsumed = true;
       this.activeFastenerFault = 'CAM_OUT';
@@ -2417,7 +3004,6 @@ export class FlatpackAssemblySimulation {
       rt.camOutRecoveryPhase = 1;
       rt.camOutTimer = 0;
 
-      // Record torque chatter & axial slip on oscilloscope
       const ang = driveT * 1440;
       this.torqueTrace.push({
         timeSec: this.timeSec,
@@ -2435,21 +3021,16 @@ export class FlatpackAssemblySimulation {
       return;
     }
 
-    // Smooth physical screw advancement & realistic Torque-vs-Angle T(θ) curve!
     sc.state = 'DRIVING';
     sc.driveDepth = driveT;
     arm.spindleRpm = driveT > 0.82 ? 95 : 260;
 
-    // Screw head advances from (entryWorld - length*axis) -> entryWorld!
     const headPos = vAdd(entryWorld, vScale(axisWorld, -spec.lengthM * (1 - driveT)));
     this.solveAndApplyArmPose(op.arm, headPos, fMat);
     sc.pos = vAdd(headPos, vScale(axisWorld, spec.lengthM * 0.5));
     sc.quat = rt.screwStartQuat!;
 
-    // Compute realistic industrial Torque-Angle curve T(θ):
-    // 0..78%: prevailing thread-cutting torque (~0.75..1.25 N·m)
-    // 78..100%: steep elastic clamping ramp up to targetTorqueNm (3.4..4.2 N·m)
-    const angleDeg = driveT * 1440; // 4 full turns
+    const angleDeg = driveT * 1440;
     let torqueNm: number;
     let axialForceN: number;
     if (driveT < 0.78) {
@@ -2474,10 +3055,14 @@ export class FlatpackAssemblySimulation {
     }
 
     if (driveT >= 1) {
-      // SEATED! Create REAL Rapier Fixed ImpulseJoint structurally bonding entryPanel & targetPanel!
+      const seatGapMm = this.physics.measureScrewSeamGapMm(op.screwId);
       sc.state = 'SEATED';
       sc.driveDepth = 1;
       sc.seatedTorqueNm = spec.targetTorqueNm;
+      sc.seamGapAtSeatMm = seatGapMm;
+      if (seatGapMm > this.maxSeatedSeamGapMm) {
+        this.maxSeatedSeamGapMm = seatGapMm;
+      }
       arm.loadedScrewId = null;
       arm.spindleRpm = 0;
       arm.driverStatus = 'SEATED';
@@ -2488,13 +3073,13 @@ export class FlatpackAssemblySimulation {
         this.log(
           'PASS',
           `Arm-${op.arm[0]}`,
-          `RETRY SUCCEEDED on ${op.screwId}: seated flush at ${spec.targetTorqueNm.toFixed(2)} N·m (Rapier joint locked!).`,
+          `RETRY SUCCEEDED on ${op.screwId}: seated @ ${spec.targetTorqueNm.toFixed(2)} N·m, seam ${seatGapMm.toFixed(1)} mm.`,
         );
       } else {
         this.log(
           'PASS',
           `Arm-${op.arm[0]}`,
-          `Seated ${op.screwId} (${spec.entryPanelId} → ${spec.targetPanelId}) @ ${spec.targetTorqueNm.toFixed(2)} N·m [Joint #${this.physics.getJointCount()}].`,
+          `Seated ${op.screwId} (${spec.entryPanelId} → ${spec.targetPanelId}) @ ${spec.targetTorqueNm.toFixed(2)} N·m, seam ${seatGapMm.toFixed(1)} mm [Joint #${this.physics.getJointCount()}].`,
         );
       }
       this.activeOp = null;
@@ -2503,7 +3088,6 @@ export class FlatpackAssemblySimulation {
 
   private getWristCamOrigin(arm: InternalArm): Vec3 {
     const fMat = quatToMat3(arm.chain.flangePose.quat);
-    // Camera pod mounted 48mm above/beside the wrist flange
     return vAdd(arm.chain.flangePose.pos, vAdd(vScale(fMat.cy, 0.048), vScale(fMat.cz, 0.02)));
   }
 
@@ -2511,6 +3095,8 @@ export class FlatpackAssemblySimulation {
     return {
       leftGraspedPanels: this.arms.LEFT.holdingPanelIds,
       rightGraspedPanels: this.arms.RIGHT.holdingPanelIds,
+      leftApproachingGraspPanel: this.arms.LEFT.approachingGraspPanel,
+      rightApproachingGraspPanel: this.arms.RIGHT.approachingGraspPanel,
       leftBitTouchPanel: this.arms.LEFT.bitTouchPanel,
       rightBitTouchPanel: this.arms.RIGHT.bitTouchPanel,
     };
@@ -2554,6 +3140,15 @@ export class FlatpackAssemblySimulation {
     return this.mode;
   }
 
+  /** Measure current live physical seam gap (mm) across all 16 fasteners on the assembled cabinet */
+  public measureAllScrewSeamGaps(): Record<ScrewId, number> {
+    const out = {} as Record<ScrewId, number>;
+    for (const spec of CABINET_SCREWS) {
+      out[spec.id] = this.physics.measureScrewSeamGapMm(spec.id);
+    }
+    return out;
+  }
+
   public getSnapshot(): FlatpackSnapshot {
     const panels: PanelSnapshot[] = CABINET_PANELS.map((spec) => {
       const pose = this.physics.getPanelPose(spec.id);
@@ -2588,6 +3183,7 @@ export class FlatpackAssemblySimulation {
         requiredTool: spec.requiredTool,
         attempts: s.attempts,
         seatedTorqueNm: s.seatedTorqueNm,
+        seamGapAtSeatMm: s.seamGapAtSeatMm,
       };
     });
 
@@ -2600,7 +3196,9 @@ export class FlatpackAssemblySimulation {
     const mapArm = (a: InternalArm): ArmSnapshot => ({
       armId: a.armId,
       activeTool: a.activeTool,
+      jawGapM: Number(a.jawGapM.toFixed(4)),
       gripperOpen: a.gripperOpen,
+      engagedFeatureId: a.engagedFeatureId,
       spindleAngleRad: a.spindleAngleRad,
       spindleRpm: a.spindleRpm,
       driverStatus: a.driverStatus,
@@ -2626,6 +3224,12 @@ export class FlatpackAssemblySimulation {
         LEFT: mapArm(this.arms.LEFT),
         RIGHT: mapArm(this.arms.RIGHT),
       },
+      headCam: {
+        ...this.headCam,
+        origin: { ...this.headCam.origin },
+        target: { ...this.headCam.target },
+      },
+      platenClampsEngaged: this.physics.isPlatenClampEngaged(),
       holsterOccupied: { ...this.holsterOccupied },
       panels,
       screws,
@@ -2636,6 +3240,8 @@ export class FlatpackAssemblySimulation {
         violations: [...this.collisionReport.violations],
       },
       lastToolCheck: this.lastToolCheck ? { ...this.lastToolCheck } : null,
+      lastSeamCheck: this.lastSeamCheck ? { ...this.lastSeamCheck } : null,
+      seamChecks: this.seamChecks.map((c) => ({ ...c })),
       torqueTrace: [...this.torqueTrace],
       activeScrewId: this.activeScrewId,
       activeFastenerFault: this.activeFastenerFault,
@@ -2647,11 +3253,16 @@ export class FlatpackAssemblySimulation {
         toolSwaps: this.toolSwaps,
         popOutsDetected: this.popOutsDetected,
         camOutsDetected: this.camOutsDetected,
+        seamFaultsRecovered: this.seamFaultsRecovered,
         retriesSucceeded: this.retriesSucceeded,
         activeRapierJoints: this.physics.getJointCount(),
         minClearanceMm: Number(this.collisionReport.minClearanceMm.toFixed(1)),
         minClearanceEverMm: Number(this.minClearanceEverMm.toFixed(1)),
         collisionViolations: this.collisionReport.totalViolationCount,
+        verifiedGrasps: this.verifiedGrasps,
+        invalidGrasps: this.invalidGrasps,
+        verificationsPassed: this.verificationsPassed,
+        maxSeatedSeamGapMm: Number(this.maxSeatedSeamGapMm.toFixed(2)),
         gravityStable: collapsedPanels === 0,
         collapsedPanels,
         missionComplete: this.missionComplete,

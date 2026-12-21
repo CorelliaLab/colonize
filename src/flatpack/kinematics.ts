@@ -178,6 +178,20 @@ export function buildFrameFromZ(zDir: Vec3, upHint: Vec3 = { x: 0, y: 1, z: 0 })
 }
 
 /**
+ * Build exact orthonormal flange frame for a bilateral DFAA grasp feature:
+ * - Flange +Z (`cz`) points strictly INTO the pocket/edge (`-worldNormal`)
+ * - Flange +X (`cx`) aligns strictly with `worldPinchAxis` (the axis along which the parallel jaws squeeze!)
+ * - Flange +Y (`cy`) = `cz × cx` completes a right-handed orthonormal frame (`cx × cy = cz`).
+ */
+export function buildGraspFrame(worldNormal: Vec3, worldPinchAxis: Vec3): Mat3 {
+  const cz = vNorm(vScale(worldNormal, -1));
+  const proj = vSub(worldPinchAxis, vScale(cz, vDot(worldPinchAxis, cz)));
+  const cx = vLen(proj) > 1e-4 ? vNorm(proj) : buildFrameFromZ(cz).cx;
+  const cy = vNorm(vCross(cz, cx));
+  return { cx, cy, cz };
+}
+
+/**
  * Physical geometry of each EOAT toolhead in the robot's Flange Frame
  * (flange +Z points straight out from wrist face).
  */

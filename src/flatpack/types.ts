@@ -64,6 +64,26 @@ export interface Obb3D {
   quat: Quat;
 }
 
+/**
+ * Standardized DFAA (Design for Automated Assembly / Constructability) Grasp Feature
+ * machined directly into flat-pack panels so parallel 2-finger grippers ALWAYS make
+ * genuine bilateral mechanical contact (never pinching empty air on flat slabs!).
+ */
+export interface DfaaGraspFeature {
+  id: string;
+  kind: 'POCKET_RIB' | 'EDGE_STRADDLE';
+  /** Surface crest center in panel local coordinates */
+  localPos: Vec3;
+  /** Outward surface normal (gripper approaches along -localNormal) */
+  localNormal: Vec3;
+  /** Axis along which the two parallel gripper jaws squeeze the rib or panel edge */
+  localPinchAxis: Vec3;
+  /** Exact thickness gripped between orange jaw pads (0.016m CNC bridge rib or 0.020m board edge) */
+  ribWidthM: number;
+  /** Depth jaws insert past the surface crest into flanking finger pockets or over board edge */
+  insertDepthM: number;
+}
+
 export interface PanelSpec {
   id: PanelId;
   label: string;
@@ -78,6 +98,8 @@ export interface PanelSpec {
   aprilTagId: number;
   /** Subassembly label */
   subassembly: 'SUB_A' | 'SUB_B' | 'CARCASS';
+  /** Engineered DFAA grasp features on this panel */
+  graspFeatures: DfaaGraspFeature[];
 }
 
 export interface BracketSpec {
@@ -146,8 +168,12 @@ export interface ArmChainState {
 export interface ArmSnapshot {
   armId: ArmId;
   activeTool: ToolId;
-  /** Gripper jaw opening (0 = closed on panel, 1 = open) */
+  /** Clear inner gap between orange silicone jaw pads in meters (0.016m rib / 0.020m edge / 0.048m open) */
+  jawGapM: number;
+  /** Normalized 0..1 opening for legacy compatibility */
   gripperOpen: number;
+  /** Active DFAA grasp feature ID when clamped (null when free) */
+  engagedFeatureId: string | null;
   /** Power driver spindle angle (rad) & RPM */
   spindleAngleRad: number;
   spindleRpm: number;
@@ -169,10 +195,28 @@ export interface WristCamState {
   active: boolean;
   origin: Vec3;
   target: Vec3;
-  status: 'IDLE' | 'SCANNING' | 'LOCKED' | 'OCCLUDED';
-  /** Measured localization residual in mm */
+  status: 'IDLE' | 'SCANNING' | 'LOCKED' | 'OCCLUDED' | 'SEAM_FAULT';
+  /** Measured localization residual or seam gap in mm */
   errorMm: number;
   occludedBy: string | null;
+}
+
+export interface HeadCamState {
+  active: boolean;
+  origin: Vec3;
+  target: Vec3;
+  status: 'IDLE' | 'INSPECTING' | 'VERIFIED' | 'SEAM_FAULT';
+  label: string;
+}
+
+export interface SeamCheckResult {
+  id: string;
+  panelA: PanelId;
+  panelB: PanelId;
+  gapMm: number;
+  passed: boolean;
+  method: 'ROTATE_TO_HEAD_CAM' | 'EDGE_ON_WRIST_CAM' | 'PRE_FASTEN_INTERLOCK';
+  timeSec: number;
 }
 
 export interface PanelSnapshot {
@@ -213,6 +257,8 @@ export interface ScrewSnapshot {
   requiredTool: 'INLINE_DRIVER' | 'RIGHT_ANGLE_DRIVER';
   attempts: number;
   seatedTorqueNm: number;
+  /** Live physical gap between entryPanel and targetPanel when seated (mm) */
+  seamGapAtSeatMm: number;
 }
 
 export interface DroppedScrewSnapshot {
@@ -264,7 +310,7 @@ export type StepStatus = 'PENDING' | 'ACTIVE' | 'DONE' | 'RECOVERING' | 'FAILED'
 
 export interface AssemblyStepSnapshot {
   id: string;
-  phase: 'SUB_B' | 'SUB_A' | 'MARRIAGE' | 'INTERIOR_CORNER' | 'BACK_PANEL' | 'QA' | 'NAIVE';
+  phase: 'SUB_B' | 'SUB_A' | 'MARRIAGE' | 'INTERIOR_CORNER' | 'BACK_PANEL' | 'VERIFY' | 'QA' | 'NAIVE';
   label: string;
   detail: string;
   status: StepStatus;
@@ -292,11 +338,19 @@ export interface FlatpackMetrics {
   toolSwaps: number;
   popOutsDetected: number;
   camOutsDetected: number;
+  seamFaultsRecovered: number;
   retriesSucceeded: number;
   activeRapierJoints: number;
   minClearanceMm: number;
   minClearanceEverMm: number;
   collisionViolations: number;
+  /** Verified bilateral DFAA grasps executed (and zero invalid air-pinches!) */
+  verifiedGrasps: number;
+  invalidGrasps: number;
+  /** Post-subassembly multi-view verification passes passed */
+  verificationsPassed: number;
+  /** Worst measured mating-seam gap across all seated joints (mm) */
+  maxSeatedSeamGapMm: number;
   gravityStable: boolean;
   collapsedPanels: number;
   missionComplete: boolean;
@@ -310,6 +364,10 @@ export interface FlatpackSnapshot {
     LEFT: ArmSnapshot;
     RIGHT: ArmSnapshot;
   };
+  /** Head stereo camera state (active during Rotate-to-Verify subassembly passes!) */
+  headCam: HeadCamState;
+  /** True when pneumatic datum clamps on the center platen are actively locking the workpiece */
+  platenClampsEngaged: boolean;
   /** Which tools are currently parked in their waist toolbelt holsters */
   holsterOccupied: Record<string, boolean>;
   panels: PanelSnapshot[];
@@ -318,6 +376,8 @@ export interface FlatpackSnapshot {
   steps: AssemblyStepSnapshot[];
   collision: CollisionReport;
   lastToolCheck: ToolAccessCheck | null;
+  lastSeamCheck: SeamCheckResult | null;
+  seamChecks: SeamCheckResult[];
   /** Rolling torque-angle curve for the active / most recent screwdriving cycle */
   torqueTrace: TorqueSample[];
   activeScrewId: ScrewId | null;

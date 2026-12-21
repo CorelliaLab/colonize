@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
+  ASSEMBLY_Y,
   BENCH_CENTER,
   BENCH_DEPTH,
   BENCH_THICKNESS,
@@ -23,6 +24,9 @@ import {
   CABINET_SCREWS,
   CAMERA_PRESETS,
   CORNER_BRACKETS,
+  DFAA_POCKET_WIDTH,
+  DFAA_RIB_LEN,
+  DFAA_RIB_WIDTH,
   PLATEN_CENTER,
   PLATEN_DEPTH,
   PLATEN_HEIGHT,
@@ -35,6 +39,7 @@ import {
   buildArmVisual,
   buildBimanualTorso,
   syncArmVisual,
+  syncHeadCamVisual,
   type ArmVisualHandle,
   type TorsoVisualHandle,
 } from './robotVisuals.ts';
@@ -64,6 +69,8 @@ export class FlatpackSceneManager {
 
   private torso!: TorsoVisualHandle;
   private armVisuals!: { LEFT: ArmVisualHandle; RIGHT: ArmVisualHandle };
+  private platenClampJaws: THREE.Group[] = [];
+  private platenClampLedMat!: THREE.MeshStandardMaterial;
   private panelVisuals = new Map<PanelId, PanelVisual>();
   private ghostMeshes = new Map<PanelId, THREE.Mesh>();
   private screwVisuals = new Map<ScrewId, ScrewVisual>();
@@ -268,6 +275,36 @@ export class FlatpackSceneManager {
         this.scene.add(pin);
       }
     }
+
+    // Retractable Pneumatic Datum Platen Edge Clamps (mounted on front +Z face of platen so zero interference with gables/back!)
+    this.platenClampLedMat = new THREE.MeshStandardMaterial({
+      color: '#475569',
+      emissive: '#475569',
+      emissiveIntensity: 0.2,
+      roughness: 0.3,
+    });
+    const frontEdgeZ = PLATEN_CENTER.z + PLATEN_DEPTH / 2;
+    for (const cx of [-0.14, 0.14]) {
+      // Fixed pneumatic actuator block bolted to front edge of datum platen
+      const actuator = new THREE.Mesh(new RoundedBoxGeometry(0.052, 0.036, 0.032, 2, 0.004), this.mats.robotDark);
+      actuator.position.set(cx, BENCH_Y + PLATEN_HEIGHT * 0.5, frontEdgeZ + 0.016);
+      actuator.castShadow = true;
+      actuator.receiveShadow = true;
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.005, 0.004), this.platenClampLedMat);
+      led.position.set(cx, BENCH_Y + PLATEN_HEIGHT * 0.5 + 0.01, frontEdgeZ + 0.033);
+      this.scene.add(actuator, led);
+
+      // Animated L-shaped anodized clamp jaw that slides inward (-Z) over the base/top panel lip when clamped!
+      const jaw = new THREE.Group();
+      const stem = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.028, 0.012), this.mats.steelBrushed);
+      stem.position.set(0, ASSEMBLY_Y + 0.012, 0.012);
+      const lip = new THREE.Mesh(new RoundedBoxGeometry(0.028, 0.008, 0.026, 2, 0.002), this.mats.armAccentLeft);
+      lip.position.set(0, ASSEMBLY_Y + 0.024, 0.001);
+      jaw.add(stem, lip);
+      jaw.position.set(cx, 0, frontEdgeZ + 0.026);
+      this.scene.add(jaw);
+      this.platenClampJaws.push(jaw);
+    }
   }
 
   private buildRobot(): void {
@@ -282,6 +319,12 @@ export class FlatpackSceneManager {
   }
 
   private buildCabinetPanelsAndGhosts(): void {
+    const pocketCavityMat = new THREE.MeshStandardMaterial({
+      color: '#16110d',
+      roughness: 0.94,
+      metalness: 0.06,
+    });
+
     for (const spec of CABINET_PANELS) {
       const root = new THREE.Group();
       const baseMat = spec.id === 'back' ? this.mats.backBoard : this.mats.birchWood;
@@ -293,7 +336,7 @@ export class FlatpackSceneManager {
       bodyMesh.receiveShadow = true;
       root.add(bodyMesh);
 
-      // Visible AprilTag fiducial sticker on each panel (placed on the largest face!)
+      // Visible AprilTag fiducial sticker on each panel (spaced cleanly clear of DFAA grasp pockets!)
       const tagTex = createAprilTagTexture(spec.aprilTagId);
       const tagMat = new THREE.MeshBasicMaterial({ map: tagTex });
       const tagMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.056, 0.056), tagMat);
@@ -306,11 +349,91 @@ export class FlatpackSceneManager {
       } else if (spec.id === 'back') {
         tagMesh.rotation.y = Math.PI;
         tagMesh.position.set(0, 0.06, -spec.size.z / 2 - 0.0008);
+      } else if (spec.id === 'shelf') {
+        tagMesh.rotation.x = -Math.PI / 2;
+        tagMesh.position.set(0.03, spec.size.y / 2 + 0.0008, 0.08);
       } else {
         tagMesh.rotation.x = -Math.PI / 2;
-        tagMesh.position.set(0, spec.size.y / 2 + 0.0008, 0);
+        tagMesh.position.set(0.15, spec.size.y / 2 + 0.0008, 0.06);
       }
       root.add(tagMesh);
+
+      // Engineered DFAA Grasp Features machined directly into every flat-pack panel!
+      for (const feat of spec.graspFeatures) {
+        const fGroup = new THREE.Group();
+        const nVec = new THREE.Vector3(feat.localNormal.x, feat.localNormal.y, feat.localNormal.z).normalize();
+        const xVec = new THREE.Vector3(
+          feat.localPinchAxis.x,
+          feat.localPinchAxis.y,
+          feat.localPinchAxis.z,
+        ).normalize();
+        const yVec = new THREE.Vector3().crossVectors(nVec, xVec).normalize();
+        const basis = new THREE.Matrix4().makeBasis(xVec, yVec, nVec);
+        fGroup.quaternion.setFromRotationMatrix(basis);
+        fGroup.position.set(feat.localPos.x, feat.localPos.y, feat.localPos.z);
+
+        if (feat.kind === 'POCKET_RIB') {
+          // Outer CNC anodized bezel framing the 78×42mm twin-pocket cutout (flush -> stacks flat!)
+          const bezel = new THREE.Mesh(
+            new THREE.BoxGeometry(DFAA_POCKET_WIDTH + 0.008, DFAA_RIB_LEN + 0.008, 0.0012),
+            this.mats.robotJoint,
+          );
+          bezel.position.z = 0.0002;
+          fGroup.add(bezel);
+
+          // Twin dark CNC-milled finger cavities flanking the central 16mm steel-lined bridge rib
+          const cavityW = (DFAA_POCKET_WIDTH - DFAA_RIB_WIDTH) * 0.5;
+          const cavityOffset = (DFAA_RIB_WIDTH + cavityW) * 0.5;
+          for (const sign of [-1, 1]) {
+            const cav = new THREE.Mesh(
+              new THREE.BoxGeometry(cavityW, DFAA_RIB_LEN, 0.0014),
+              pocketCavityMat,
+            );
+            cav.position.set(sign * cavityOffset, 0, 0.0005);
+            fGroup.add(cav);
+          }
+
+          // Central 16mm machined steel-lined bridge rib gripped bilaterally by the orange gripper pads!
+          const rib = new THREE.Mesh(
+            new THREE.BoxGeometry(DFAA_RIB_WIDTH, DFAA_RIB_LEN, 0.0022),
+            this.mats.steelBrushed,
+          );
+          rib.position.z = 0.0007;
+          fGroup.add(rib);
+
+          // Subtle orange high-visibility grasp datum edges at exact ±8.0mm jaw contact walls
+          for (const sign of [-1, 1]) {
+            const wall = new THREE.Mesh(
+              new THREE.BoxGeometry(0.0014, DFAA_RIB_LEN, 0.0024),
+              this.mats.driverYellow,
+            );
+            wall.position.set(sign * (DFAA_RIB_WIDTH * 0.5 - 0.0007), 0, 0.0008);
+            fGroup.add(wall);
+          }
+        } else {
+          // EDGE_STRADDLE: machined brushed-steel bilateral edge-clamp collar straddling the 20mm gable edge!
+          const cap = new THREE.Mesh(
+            new THREE.BoxGeometry(feat.ribWidthM + 0.0016, 0.046, 0.0014),
+            this.mats.steelBrushed,
+          );
+          cap.position.z = 0.0003;
+          fGroup.add(cap);
+          for (const sign of [-1, 1]) {
+            const cheek = new THREE.Mesh(
+              new THREE.BoxGeometry(0.0012, 0.046, feat.insertDepthM),
+              this.mats.steelBrushed,
+            );
+            cheek.position.set(sign * (feat.ribWidthM * 0.5 + 0.0005), 0, -feat.insertDepthM * 0.5);
+            const stripe = new THREE.Mesh(
+              new THREE.BoxGeometry(0.0014, 0.046, 0.003),
+              this.mats.driverYellow,
+            );
+            stripe.position.set(sign * (feat.ribWidthM * 0.5 + 0.0006), 0, -feat.insertDepthM + 0.002);
+            fGroup.add(cheek, stripe);
+          }
+        }
+        root.add(fGroup);
+      }
 
       // Countersunk dark pilot holes rendered directly onto each entry panel!
       for (const sc of CABINET_SCREWS) {
@@ -409,8 +532,21 @@ export class FlatpackSceneManager {
   public sync(snap: FlatpackSnapshot, frameDt: number): void {
     this.animTime += frameDt;
 
-    // 1. Head gaze smoothly tracks active work point
+    // 1. Head gaze smoothly tracks active work point + Head Stereo Cam inspection frustum!
     this.torso.headGroup.lookAt(snap.headLookTarget.x, snap.headLookTarget.y, snap.headLookTarget.z);
+    syncHeadCamVisual(this.torso, snap.headCam, this.showVisionCones);
+
+    // 1b. Animate pneumatic datum platen edge clamps (slide inward over front lip when clamped, retract cleanly when free!)
+    const frontEdgeZ = PLATEN_CENTER.z + PLATEN_DEPTH / 2;
+    const targetClampZ = snap.platenClampsEngaged ? frontEdgeZ + 0.008 : frontEdgeZ + 0.030;
+    const lerpAlpha = Math.min(1, frameDt * 12);
+    for (const jaw of this.platenClampJaws) {
+      jaw.position.z += (targetClampZ - jaw.position.z) * lerpAlpha;
+    }
+    const clampCol = snap.platenClampsEngaged ? '#10b981' : '#475569';
+    this.platenClampLedMat.color.set(clampCol);
+    this.platenClampLedMat.emissive.set(clampCol);
+    this.platenClampLedMat.emissiveIntensity = snap.platenClampsEngaged ? 1.6 : 0.15;
 
     // 2. Waist toolbelt holsters visibly hide docked tools when equipped onto an arm!
     for (const slot of TOOLBELT_SLOTS) {

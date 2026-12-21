@@ -14,7 +14,7 @@ export interface FlatpackHudCallbacks {
 }
 
 const MODE_DEFS: { id: SimMode; label: string; tone?: 'warn' | 'danger' }[] = [
-  { id: 'FULL_RECOVERY', label: 'Full Build + Pop-Out Retry' },
+  { id: 'FULL_RECOVERY', label: 'Full Build + Fault Recovery' },
   { id: 'NOMINAL', label: 'Clean Nominal' },
   { id: 'NAIVE_COLLAPSE', label: 'Naive Stack (Collapse)', tone: 'danger' },
   { id: 'INLINE_BLOCKED', label: 'Inline-Only (Corner Block)', tone: 'warn' },
@@ -214,7 +214,13 @@ export class FlatpackHud {
       this.bannerEl.textContent = m.missionHaltedReason;
     } else if (m.missionComplete) {
       this.bannerEl.className = 'status-banner ok';
-      this.bannerEl.textContent = `CERTIFIED: 6/6 panels, ${m.screwsSeated}/${m.screwsTotal} screws, ${m.activeRapierJoints} Rapier joints, ${m.collisionViolations} collisions.`;
+      this.bannerEl.textContent = `CERTIFIED: 6/6 panels flush (≤${m.maxSeatedSeamGapMm.toFixed(1)}mm), ${m.verifiedGrasps} DFAA grasps (0 air-pinch), ${m.collisionViolations} collisions.`;
+    } else if (snap.lastSeamCheck && !snap.lastSeamCheck.passed) {
+      this.bannerEl.className = 'status-banner warn';
+      this.bannerEl.textContent = `SEAM-GAP RECOVERY: Edge-on cam caught ${snap.lastSeamCheck.gapMm.toFixed(1)}mm gap on ${snap.lastSeamCheck.panelA}↔${snap.lastSeamCheck.panelB} — pressing flush before fastening…`;
+    } else if (snap.headCam.active) {
+      this.bannerEl.className = 'status-banner ok';
+      this.bannerEl.textContent = `MULTI-VIEW QA: ${snap.headCam.label} (${snap.headCam.status})`;
     } else if (snap.activeFastenerFault !== 'NONE') {
       this.bannerEl.className = 'status-banner warn';
       this.bannerEl.textContent =
@@ -231,12 +237,14 @@ export class FlatpackHud {
     const renderArm = (arm: FlatpackSnapshot['arms']['LEFT']) => {
       const heldText =
         arm.holdingPanelIds.length > 0
-          ? `Holding: ${arm.holdingPanelIds.join('+')}`
+          ? `DFAA Lock (${(arm.jawGapM * 1000).toFixed(0)}mm): ${arm.engagedFeatureId ?? arm.holdingPanelIds.join('+')}`
           : arm.loadedScrewId
             ? `Bit loaded: ${arm.loadedScrewId} (${arm.spindleRpm.toFixed(0)} RPM)`
             : arm.wristCam.active
-              ? `Wrist-Cam: ${arm.wristCam.status} (±${arm.wristCam.errorMm}mm)`
-              : 'Free / Transit';
+              ? `Wrist-Cam: ${arm.wristCam.status} (${arm.wristCam.errorMm.toFixed(2)}mm)`
+              : arm.activeTool === 'PARALLEL_GRIPPER'
+                ? `Jaws open: ${(arm.jawGapM * 1000).toFixed(0)}mm · Free`
+                : 'Free / Transit';
       return `
         <div class="arm-box">
           <div class="arm-top">
@@ -277,6 +285,8 @@ export class FlatpackHud {
 
     // Proof KPIs
     const clipOk = m.collisionViolations === 0;
+    const graspOk = m.invalidGrasps === 0;
+    const seamOk = m.maxSeatedSeamGapMm <= 1.5;
     const gravOk = m.gravityStable;
     this.kpiEl.innerHTML = `
       <div class="kpi-tile ${clipOk ? 'ok' : 'danger'}">
@@ -284,27 +294,37 @@ export class FlatpackHud {
         <div class="kpi-value">${m.collisionViolations} Violations</div>
         <div class="kpi-sub">Clearance: ${m.minClearanceMm >= 0 ? '+' : ''}${m.minClearanceMm.toFixed(1)} mm</div>
       </div>
+      <div class="kpi-tile ${graspOk && seamOk ? 'ok' : 'danger'}">
+        <div class="kpi-label">DFAA Grasps & Seams</div>
+        <div class="kpi-value">${m.verifiedGrasps} OK · ${m.invalidGrasps} Air</div>
+        <div class="kpi-sub">Max Seam: ${m.maxSeatedSeamGapMm.toFixed(1)} mm (≤1.5)</div>
+      </div>
       <div class="kpi-tile ${gravOk ? 'ok' : 'danger'}">
-        <div class="kpi-label">Rapier3D Gravity</div>
-        <div class="kpi-value">${gravOk ? 'STABLE' : 'COLLAPSED'}</div>
-        <div class="kpi-sub">${m.activeRapierJoints} Fixed Screw Joints</div>
+        <div class="kpi-label">Physics & Clamps</div>
+        <div class="kpi-value">${m.screwsSeated}/${m.screwsTotal} · ${gravOk ? 'STABLE' : 'COLLAPSED'}</div>
+        <div class="kpi-sub">${m.activeRapierJoints} Joints · Clamps ${snap.platenClampsEngaged ? 'ON' : 'OFF'}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">Fasteners Seated</div>
-        <div class="kpi-value">${m.screwsSeated} / ${m.screwsTotal}</div>
-        <div class="kpi-sub">Toolbelt Swaps: ${m.toolSwaps}</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="kpi-label">Fault Recovery</div>
-        <div class="kpi-value">${m.retriesSucceeded} Retries OK</div>
-        <div class="kpi-sub">Pop: ${m.popOutsDetected} · Cam: ${m.camOutsDetected}</div>
+        <div class="kpi-label">QA & Fault Recovery</div>
+        <div class="kpi-value">${m.verificationsPassed} QA · ${m.retriesSucceeded + m.seamFaultsRecovered} Fixed</div>
+        <div class="kpi-sub">Pop:${m.popOutsDetected} · Cam:${m.camOutsDetected} · Seam:${m.seamFaultsRecovered}</div>
       </div>
     `;
 
-    // Interior corner tool access proof badge
+    // Multi-view seam verification + interior corner tool access proof badges
+    const badges: string[] = [];
+    if (snap.lastSeamCheck) {
+      const sc = snap.lastSeamCheck;
+      const modeLbl = sc.method === 'ROTATE_TO_HEAD_CAM' ? 'Head Stereo' : 'Edge-On Cam';
+      badges.push(`
+        <div class="status-banner ${sc.passed ? 'ok' : 'warn'}" style="font-size:10.5px;">
+          ${modeLbl} (${sc.panelA}↔${sc.panelB}): ${sc.gapMm.toFixed(2)} mm → ${sc.passed ? 'PASS ≤1.5mm' : 'FAULT >1.5mm'}
+        </div>
+      `);
+    }
     if (snap.lastToolCheck) {
       const tc = snap.lastToolCheck;
-      this.accessEl.innerHTML = `
+      badges.push(`
         <div class="status-banner ${tc.feasible ? 'ok' : 'danger'}" style="font-size:10.5px;">
           Corner Check (${tc.screwId}): ${tc.testedTool} → ${
             tc.feasible
@@ -312,10 +332,9 @@ export class FlatpackHud {
               : `BLOCKED (${tc.clearanceMm.toFixed(1)} mm vs ${tc.blockedBy})`
           }
         </div>
-      `;
-    } else {
-      this.accessEl.innerHTML = '';
+      `);
     }
+    this.accessEl.innerHTML = badges.join('');
 
     // Torque-Angle Oscilloscope
     const screwLabel = this.root.querySelector('#fp-scope-screw')!;

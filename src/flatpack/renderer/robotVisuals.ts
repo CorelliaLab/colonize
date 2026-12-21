@@ -6,7 +6,7 @@ import {
   TOOLBELT_SLOTS,
   TORSO_BASE_POS,
 } from '../cabinetSpec.ts';
-import type { ArmId, ArmSnapshot, ToolId, Vec3 } from '../types.ts';
+import type { ArmId, ArmSnapshot, HeadCamState, ToolId, Vec3 } from '../types.ts';
 import type { FlatpackMaterials } from './materials.ts';
 
 export interface ToolVisualHandle {
@@ -36,6 +36,9 @@ export interface ArmVisualHandle {
 export interface TorsoVisualHandle {
   root: THREE.Group;
   headGroup: THREE.Group;
+  headCamFrustum: THREE.Mesh;
+  headCamRayLine: THREE.Line;
+  headCamFrustumMat: THREE.MeshBasicMaterial;
   holsterToolMeshes: Record<string, THREE.Object3D>;
 }
 
@@ -55,12 +58,14 @@ export function buildToolMesh(toolId: ToolId, mats: FlatpackMaterials): ToolVisu
     rail.position.z = 0.072;
     root.add(body, rail);
 
+    // Precision finger tips terminate cleanly at z = 0.125m (= tcpOffset.z!) so inner orange pads
+    // press flush onto 16mm DFAA ribs or 20mm panel edges with zero air gap & zero penetration!
     const makeJaw = (sign: number) => {
-      const g = new THREE.Mesh(new RoundedBoxGeometry(0.012, 0.026, 0.058, 2, 0.002), mats.steelBrushed);
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.024, 0.036), mats.gripPadOrange);
-      pad.position.set(-sign * 0.006, 0, 0.012);
+      const g = new THREE.Mesh(new RoundedBoxGeometry(0.012, 0.026, 0.053, 2, 0.002), mats.steelBrushed);
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.024, 0.034), mats.gripPadOrange);
+      pad.position.set(-sign * 0.006, 0, 0.0095);
       g.add(pad);
-      g.position.set(sign * 0.026, 0, 0.10);
+      g.position.set(sign * 0.026, 0, 0.0985);
       return g;
     };
     const jawLeft = makeJaw(-1);
@@ -230,14 +235,35 @@ export function buildBimanualTorso(mats: FlatpackMaterials): TorsoVisualHandle {
     }
   }
 
+  // Head Stereo Camera multi-view inspection frustum (active during Sub-B Rotate-to-Inspect!)
+  const headCamFrustumMat = new THREE.MeshBasicMaterial({
+    color: '#38bdf8',
+    transparent: true,
+    opacity: 0.14,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const headConeGeo = new THREE.ConeGeometry(0.16, 1, 20, 1, true);
+  headConeGeo.translate(0, -0.5, 0);
+  headConeGeo.rotateX(-Math.PI / 2);
+  const headCamFrustum = new THREE.Mesh(headConeGeo, headCamFrustumMat);
+  headCamFrustum.visible = false;
+
+  const headCamRayLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, 1)]),
+    new THREE.LineBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.78 }),
+  );
+  headCamRayLine.visible = false;
+  root.add(headCamFrustum, headCamRayLine);
+
   root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) {
+    if ((o as THREE.Mesh).isMesh && o !== headCamFrustum) {
       o.castShadow = true;
       o.receiveShadow = true;
     }
   });
 
-  return { root, headGroup, holsterToolMeshes };
+  return { root, headGroup, headCamFrustum, headCamRayLine, headCamFrustumMat, holsterToolMeshes };
 }
 
 /** Build a sleek articulated 7-DOF arm visual whose link geometry matches FK endpoints 1:1 */
@@ -388,12 +414,12 @@ export function syncArmVisual(
     handle.tools[tid].root.visible = snap.activeTool === tid;
   }
 
-  // Parallel gripper jaw opening
+  // Parallel gripper jaw opening: orange silicone inner pad faces sit at EXACTLY ±snap.jawGapM / 2!
   const gripVis = handle.tools.PARALLEL_GRIPPER;
   if (gripVis.jawLeft && gripVis.jawRight) {
-    const halfGap = 0.011 + snap.gripperOpen * 0.022;
-    gripVis.jawLeft.position.x = -halfGap;
-    gripVis.jawRight.position.x = halfGap;
+    const jawCenterX = snap.jawGapM * 0.5 + 0.0085;
+    gripVis.jawLeft.position.x = -jawCenterX;
+    gripVis.jawRight.position.x = jawCenterX;
   }
 
   // Driver spindle rotation & status LED color
@@ -432,7 +458,13 @@ export function syncArmVisual(
     handle.camFrustum.visible = true;
 
     const camCol =
-      cam.status === 'OCCLUDED' ? '#f59e0b' : cam.status === 'LOCKED' ? '#10b981' : '#38bdf8';
+      cam.status === 'SEAM_FAULT'
+        ? '#ef4444'
+        : cam.status === 'OCCLUDED'
+          ? '#f59e0b'
+          : cam.status === 'LOCKED'
+            ? '#10b981'
+            : '#38bdf8';
     handle.camFrustumMat.color.set(camCol);
 
     const posAttr = handle.camRayLine.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -462,5 +494,41 @@ export function syncArmVisual(
     } else {
       cm.visible = false;
     }
+  }
+}
+
+/** Sync Head Stereo Camera multi-view inspection frustum (active during Sub-B Rotate-to-Inspect!) */
+export function syncHeadCamVisual(
+  torso: TorsoVisualHandle,
+  headCam: HeadCamState,
+  showVisionCones: boolean,
+): void {
+  if (showVisionCones && headCam.active) {
+    TMP_A.set(headCam.origin.x, headCam.origin.y, headCam.origin.z);
+    TMP_B.set(headCam.target.x, headCam.target.y, headCam.target.z);
+    TMP_DIR.subVectors(TMP_B, TMP_A);
+    const len = Math.max(0.08, TMP_DIR.length());
+    torso.headCamFrustum.position.copy(TMP_A);
+    torso.headCamFrustum.quaternion.setFromUnitVectors(Z_AXIS, TMP_DIR.normalize());
+    torso.headCamFrustum.scale.set(1, 1, len);
+    torso.headCamFrustum.visible = true;
+
+    const col =
+      headCam.status === 'SEAM_FAULT'
+        ? '#ef4444'
+        : headCam.status === 'VERIFIED'
+          ? '#10b981'
+          : '#38bdf8';
+    torso.headCamFrustumMat.color.set(col);
+
+    const posAttr = torso.headCamRayLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+    posAttr.setXYZ(0, headCam.origin.x, headCam.origin.y, headCam.origin.z);
+    posAttr.setXYZ(1, headCam.target.x, headCam.target.y, headCam.target.z);
+    posAttr.needsUpdate = true;
+    (torso.headCamRayLine.material as THREE.LineBasicMaterial).color.set(col);
+    torso.headCamRayLine.visible = true;
+  } else {
+    torso.headCamFrustum.visible = false;
+    torso.headCamRayLine.visible = false;
   }
 }

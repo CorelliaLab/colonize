@@ -10,9 +10,12 @@ import {
   PLATEN_DEPTH,
   PLATEN_HEIGHT,
   PLATEN_WIDTH,
+  poseLocalToWorld,
+  Q_IDENTITY,
   quatConj,
   quatMul,
   quatRotateVec,
+  SCREW_MAP,
 } from './cabinetSpec.ts';
 import type { DroppedScrewSnapshot, Obb3D, PanelId, Pose3D, Quat, ScrewId, Vec3 } from './types.ts';
 
@@ -57,6 +60,9 @@ interface DynamicDroppedScrew {
  */
 export class FlatpackPhysicsWorld {
   private world: RAPIER.World;
+  private platenBody: RAPIER.RigidBody;
+  private platenClampJoint: RAPIER.ImpulseJoint | null = null;
+  private platenClampedPanel: PanelId | null = null;
   private panels = new Map<PanelId, RigidPanelBody>();
   private joints: RigidScrewJoint[] = [];
   private droppedScrews: DynamicDroppedScrew[] = [];
@@ -66,7 +72,7 @@ export class FlatpackPhysicsWorld {
   constructor() {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.integrationParameters.dt = 1 / 60;
-    this.world.integrationParameters.numSolverIterations = 12;
+    this.world.integrationParameters.numSolverIterations = 14;
     this.world.integrationParameters.numInternalPgsIterations = 2;
 
     // Static workbench tabletop collider (top face strictly at BENCH_Y = 0.850)
@@ -81,14 +87,14 @@ export class FlatpackPhysicsWorld {
     );
 
     // Raised 40mm center datum platen collider (top face strictly at ASSEMBLY_Y = 0.890)
-    const platenBody = this.world.createRigidBody(
+    this.platenBody = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed().setTranslation(PLATEN_CENTER.x, PLATEN_CENTER.y, PLATEN_CENTER.z),
     );
     this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(PLATEN_WIDTH / 2, PLATEN_HEIGHT / 2, PLATEN_DEPTH / 2)
         .setFriction(0.78)
         .setRestitution(0.03),
-      platenBody,
+      this.platenBody,
     );
 
     // Floor safety plane at y = 0 so anything falling off the bench lands on the workshop floor
@@ -187,6 +193,9 @@ export class FlatpackPhysicsWorld {
 
   /** Switch a panel (and its fastened subassembly partners) to kinematic robot-grasped control */
   public setSubassemblyKinematic(panelIds: PanelId[], kinematic: boolean): void {
+    if (kinematic && this.platenClampedPanel && panelIds.includes(this.platenClampedPanel)) {
+      this.releasePlatenClamp();
+    }
     for (const pid of panelIds) {
       const p = this.panels.get(pid);
       if (!p) continue;
@@ -202,6 +211,95 @@ export class FlatpackPhysicsWorld {
         p.body.wakeUp();
       }
     }
+  }
+
+  /**
+   * Engage retractable pneumatic datum clamps on the center assembly platen to prevent
+   * workpiece slip during horizontal subassembly mating & rear panel seating.
+   * Creates a real Rapier Fixed ImpulseJoint between `platenBody` and `panelId`.
+   */
+  public engagePlatenClamp(panelId: PanelId): void {
+    this.releasePlatenClamp();
+    const p = this.panels.get(panelId);
+    if (!p) return;
+    p.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    const pose = this.getPanelPose(panelId);
+    const anchorOnPlaten: Vec3 = {
+      x: pose.pos.x - PLATEN_CENTER.x,
+      y: pose.pos.y - PLATEN_CENTER.y,
+      z: pose.pos.z - PLATEN_CENTER.z,
+    };
+    const jointData = RAPIER.JointData.fixed(
+      anchorOnPlaten,
+      Q_IDENTITY,
+      { x: 0, y: 0, z: 0 },
+      quatConj(pose.quat),
+    );
+    this.platenClampJoint = this.world.createImpulseJoint(jointData, this.platenBody, p.body, true);
+    this.platenClampedPanel = panelId;
+  }
+
+  /** Retract pneumatic datum clamps so the subassembly or finished cabinet is 100% free-standing */
+  public releasePlatenClamp(): void {
+    if (this.platenClampJoint) {
+      this.world.removeImpulseJoint(this.platenClampJoint, true);
+      this.platenClampJoint = null;
+    }
+    this.platenClampedPanel = null;
+  }
+
+  public isPlatenClampEngaged(): boolean {
+    return this.platenClampJoint !== null;
+  }
+
+  /**
+   * Measure the live 3D physical seam gap (in millimeters) between `entryPanel` and `targetPanel`
+   * right along a screw's real drive axis, using live Rapier3D panel poses!
+   * Returns 0.0 when touching/slightly compressed, > 0.0 for daylight gap (e.g., 8.3 mm proud back panel).
+   */
+  public measureScrewSeamGapMm(screwId: ScrewId): number {
+    const spec = SCREW_MAP[screwId];
+    const entryBody = this.panels.get(spec.entryPanelId);
+    const targetBody = this.panels.get(spec.targetPanelId);
+    if (!entryBody || !targetBody) return 999;
+
+    const entryPose = this.getPanelPose(spec.entryPanelId);
+    const targetPose = this.getPanelPose(spec.targetPanelId);
+
+    const entryWorld = poseLocalToWorld(entryPose, spec.entryLocalPos);
+    const rawAxis = quatRotateVec(entryPose.quat, spec.entryLocalAxis);
+    const axLen = Math.hypot(rawAxis.x, rawAxis.y, rawAxis.z) || 1;
+    const axisWorld = { x: rawAxis.x / axLen, y: rawAxis.y / axLen, z: rawAxis.z / axLen };
+
+    // For interior L-bracket screws (S11/S12), screw exits a 4mm steel flange; for wood panels, exits full panel thickness!
+    const entryThickM =
+      spec.requiredTool === 'RIGHT_ANGLE_DRIVER'
+        ? 0.004
+        : Math.abs(spec.entryLocalAxis.x) * entryBody.size.x +
+          Math.abs(spec.entryLocalAxis.y) * entryBody.size.y +
+          Math.abs(spec.entryLocalAxis.z) * entryBody.size.z;
+
+    const exitWorld: Vec3 = {
+      x: entryWorld.x + axisWorld.x * entryThickM,
+      y: entryWorld.y + axisWorld.y * entryThickM,
+      z: entryWorld.z + axisWorld.z * entryThickM,
+    };
+
+    // Transform exit point into targetPanel local frame & compute unsigned distance to target OBB surface
+    const localExit = quatRotateVec(quatConj(targetPose.quat), {
+      x: exitWorld.x - targetPose.pos.x,
+      y: exitWorld.y - targetPose.pos.y,
+      z: exitWorld.z - targetPose.pos.z,
+    });
+    const hx = targetBody.size.x * 0.5;
+    const hy = targetBody.size.y * 0.5;
+    const hz = targetBody.size.z * 0.5;
+    const dx = Math.max(0, Math.abs(localExit.x) - hx);
+    const dy = Math.max(0, Math.abs(localExit.y) - hy);
+    const dz = Math.max(0, Math.abs(localExit.z) - hz);
+    const distMm = Math.hypot(dx, dy, dz) * 1000;
+    return Number(distMm.toFixed(2));
   }
 
   /** Move a grasped panel (or rigid multi-panel subassembly) cleanly to target pose */

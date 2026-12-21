@@ -1,8 +1,9 @@
-import { quatConj, quatRotateVec, STATIC_OBSTACLES } from './cabinetSpec.ts';
+import { poseLocalToWorld, quatConj, quatRotateVec, STATIC_OBSTACLES } from './cabinetSpec.ts';
 import {
   buildDriverFlangeFrame,
   flangePoseForToolTcp,
   type Mat3,
+  quatToMat3,
   solveArmIK,
   vAdd,
   vDot,
@@ -18,8 +19,10 @@ import type {
   Capsule3D,
   CollisionPair,
   CollisionReport,
+  DfaaGraspFeature,
   Obb3D,
   PanelId,
+  Pose3D,
   ToolAccessCheck,
   ToolId,
   Vec3,
@@ -236,6 +239,9 @@ export interface ExemptionSpec {
   /** Panels an arm's gripper jaws are deliberately grasping */
   leftGraspedPanels?: PanelId[];
   rightGraspedPanels?: PanelId[];
+  /** Panel whose DFAA recessed finger pocket or edge an arm is actively entering/exiting (jaws ONLY!) */
+  leftApproachingGraspPanel?: PanelId | null;
+  rightApproachingGraspPanel?: PanelId | null;
   /** Panel a screwdriver bit tip is deliberately engaging (motor housing is NEVER exempt!) */
   leftBitTouchPanel?: PanelId | null;
   rightBitTouchPanel?: PanelId | null;
@@ -259,6 +265,15 @@ function isPairExempt(cap: Capsule3D, obb: Obb3D, ex: ExemptionSpec): boolean {
     const pid = obb.id as PanelId;
     const grasped = isLeft ? ex.leftGraspedPanels : isRight ? ex.rightGraspedPanels : undefined;
     if (grasped?.includes(pid) && (isGripperJaws || isGripperBody)) {
+      return true;
+    }
+    const approaching = isLeft
+      ? ex.leftApproachingGraspPanel
+      : isRight
+        ? ex.rightApproachingGraspPanel
+        : null;
+    // Strictly jaws-only exemption when sliding 11-13mm into CNC twin pockets or 26mm over gable edge!
+    if (approaching === pid && isGripperJaws) {
       return true;
     }
     const bitPanel = isLeft ? ex.leftBitTouchPanel : isRight ? ex.rightBitTouchPanel : null;
@@ -514,3 +529,59 @@ export function checkToolAccessibilityForScrew(
     chosenTool: feasible ? testedTool : 'RIGHT_ANGLE_DRIVER',
   };
 }
+
+export interface DfaaGraspCheck {
+  valid: boolean;
+  posErrMm: number;
+  normalErrDeg: number;
+  pinchErrDeg: number;
+  jawGapErrMm: number;
+  reason: string | null;
+}
+
+/**
+ * Geometric Bilateral Grasp Proof Verifier:
+ * Confirms that a parallel 2-finger gripper is genuinely inserted to `feature.insertDepthM`
+ * inside a machined DFAA twin-pocket or straddling a panel edge, with its jaw closure axis (`cx`)
+ * aligned to `feature.localPinchAxis` and its jaw gap (`jawGapM`) matching `feature.ribWidthM`!
+ * Guarantees ZERO "air-pinching" grasps on flat panel faces.
+ */
+export function validateDfaaGrasp(
+  chain: ArmChainState,
+  panelPose: Pose3D,
+  feature: DfaaGraspFeature,
+  jawGapM: number,
+): DfaaGraspCheck {
+  const worldNormal = vNorm(quatRotateVec(panelPose.quat, feature.localNormal));
+  const worldPinch = vNorm(quatRotateVec(panelPose.quat, feature.localPinchAxis));
+  const crestWorld = poseLocalToWorld(panelPose, feature.localPos);
+  const expectedTcp = vSub(crestWorld, vScale(worldNormal, feature.insertDepthM));
+
+  const posErrMm = vLen(vSub(chain.tcpPose.pos, expectedTcp)) * 1000;
+  const fMat = quatToMat3(chain.flangePose.quat);
+
+  const dotNormal = Math.max(-1, Math.min(1, vDot(fMat.cz, vScale(worldNormal, -1))));
+  const normalErrDeg = (Math.acos(dotNormal) * 180) / Math.PI;
+
+  // Symmetric 2-finger gripper: either +cx or -cx along worldPinch gives identical bilateral contact!
+  const dotPinch = Math.max(0, Math.min(1, Math.abs(vDot(fMat.cx, worldPinch))));
+  const pinchErrDeg = (Math.acos(dotPinch) * 180) / Math.PI;
+
+  const jawGapErrMm = Math.abs(jawGapM - feature.ribWidthM) * 1000;
+
+  let reason: string | null = null;
+  if (posErrMm > 2.5) reason = `TCP offset error ${posErrMm.toFixed(1)} mm > 2.5 mm`;
+  else if (normalErrDeg > 3.5) reason = `Approach normal error ${normalErrDeg.toFixed(1)}° > 3.5°`;
+  else if (pinchErrDeg > 3.5) reason = `Pinch axis error ${pinchErrDeg.toFixed(1)}° > 3.5°`;
+  else if (jawGapErrMm > 1.0) reason = `Jaw gap error ${jawGapErrMm.toFixed(1)} mm > 1.0 mm`;
+
+  return {
+    valid: reason === null,
+    posErrMm: Number(posErrMm.toFixed(2)),
+    normalErrDeg: Number(normalErrDeg.toFixed(2)),
+    pinchErrDeg: Number(pinchErrDeg.toFixed(2)),
+    jawGapErrMm: Number(jawGapErrMm.toFixed(2)),
+    reason,
+  };
+}
+
