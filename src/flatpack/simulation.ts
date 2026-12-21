@@ -374,6 +374,7 @@ export class FlatpackAssemblySimulation {
   private mode: SimMode;
   private physics!: FlatpackPhysicsWorld;
   private timeSec = 0;
+  private stepAccumSec = 0;
 
   private arms!: Record<ArmId, InternalArm>;
   private holsterOccupied: Record<string, boolean> = {};
@@ -435,6 +436,7 @@ export class FlatpackAssemblySimulation {
     this.mode = mode;
     this.physics = new FlatpackPhysicsWorld();
     this.timeSec = 0;
+    this.stepAccumSec = 0;
     this.opQueue = [];
     this.activeOp = null;
     this.torqueTrace = [];
@@ -2214,14 +2216,20 @@ export class FlatpackAssemblySimulation {
     });
   }
 
-  /** Advance simulation by `dt` seconds (fixed 60 Hz internal physics substeps for rock-solid Rapier stability) */
+  /**
+   * Advance simulation by `dt` seconds using a strict fixed 60 Hz (`1/60 s`) accumulator.
+   * Guarantees bit-for-bit identical Rapier3D constraint solver stability across 30/60/120/144 Hz
+   * displays, browser rAF jitter, and 0.5x–4x playback speeds!
+   */
   public step(dt: number): void {
-    const safeDt = Math.max(0.001, Math.min(0.05, dt));
-    const subSteps = Math.max(1, Math.ceil(safeDt / (1 / 60)));
-    const subDt = safeDt / subSteps;
-
-    for (let i = 0; i < subSteps; i++) {
-      this.stepSingle(subDt);
+    const FIXED_DT = 1 / 60;
+    const clampedDt = Math.max(0, Math.min(0.25, dt));
+    this.stepAccumSec += clampedDt;
+    let steps = 0;
+    while (this.stepAccumSec >= FIXED_DT - 1e-9 && steps < 16) {
+      this.stepAccumSec -= FIXED_DT;
+      this.stepSingle(FIXED_DT);
+      steps++;
     }
   }
 

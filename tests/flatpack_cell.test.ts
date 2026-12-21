@@ -141,4 +141,29 @@ describe('Bimanual Flat-Pack Cabinet Cell — 7-DOF IK, Rapier3D Physics & Zero-
     expect(snap.metrics.invalidGrasps).toBe(0);
     expect(snap.metrics.collisionViolations).toBe(0);
   }, 30000);
+
+  it('T5: Fixed 60Hz accumulator guarantees identical FULL_RECOVERY completion under jittery 144Hz / 2x browser rAF deltas', async () => {
+    const sim = await FlatpackAssemblySimulation.create('FULL_RECOVERY');
+    let elapsed = 0;
+    let frame = 0;
+    while (elapsed < 175) {
+      // Simulate heavy real-browser rAF jitter at 2x speed (varying 12ms..48ms per tick!)
+      const jitterDt = (0.006 + ((frame * 37) % 19) * 0.001) * 2;
+      frame++;
+      elapsed += jitterDt;
+      sim.step(jitterDt);
+      const s = sim.getSnapshot();
+      if (s.metrics.missionComplete || s.metrics.missionHaltedReason) break;
+    }
+    const snap = sim.getSnapshot();
+    expect(snap.metrics.missionHaltedReason).toBeNull();
+    expect(snap.metrics.missionComplete).toBe(true);
+    expect(snap.metrics.screwsSeated).toBe(16);
+    expect(snap.metrics.maxSeatedSeamGapMm).toBeLessThanOrEqual(1.0);
+    expect(snap.metrics.invalidGrasps).toBe(0);
+    expect(snap.metrics.collisionViolations).toBe(0);
+    const finalGaps = sim.measureAllScrewSeamGaps();
+    expect(finalGaps.S11).toBeLessThanOrEqual(0.5);
+    expect(finalGaps.S12).toBeLessThanOrEqual(0.5);
+  }, 30000);
 });

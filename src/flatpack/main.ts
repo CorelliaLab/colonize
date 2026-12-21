@@ -91,11 +91,7 @@ async function bootstrap(): Promise<void> {
     lastTs = now;
 
     if (playing) {
-      const simDt = rawDt * speedMult;
-      const chunks = Math.max(1, Math.ceil(simDt / 0.04));
-      for (let i = 0; i < chunks; i++) {
-        sim.step(simDt / chunks);
-      }
+      sim.step(rawDt * speedMult);
     }
 
     const snap = sim.getSnapshot();

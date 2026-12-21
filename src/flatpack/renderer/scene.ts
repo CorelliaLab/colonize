@@ -451,15 +451,15 @@ export class FlatpackSceneManager {
       for (const brk of CORNER_BRACKETS) {
         if (brk.hostPanelId !== spec.id) continue;
         const bGroup = new THREE.Group();
-        // Horizontal flange resting on `base` (takes downward screw S11/S12!)
+        // Horizontal flange resting flush (0.2mm) on `base` (takes downward screw S11/S12!)
         const hFlange = new THREE.Mesh(new THREE.BoxGeometry(brk.size.x, 0.004, brk.size.z), this.mats.steelBrushed);
-        hFlange.position.set(brk.localPos.x, -0.197, brk.localPos.z);
+        hFlange.position.set(brk.localPos.x, -0.1978, brk.localPos.z);
         // Vertical flange bolted to inner face of `side_r`
         const vFlange = new THREE.Mesh(new THREE.BoxGeometry(0.004, brk.size.y, brk.size.z), this.mats.steelBrushed);
         vFlange.position.set(-spec.size.x / 2 - 0.0025, brk.localPos.y, brk.localPos.z);
         // Pilot hole ring on horizontal flange at x = -0.048
         const bHole = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.0055, 12), this.mats.pilotHoleDark);
-        bHole.position.set(-0.048, -0.197, brk.localPos.z);
+        bHole.position.set(-0.048, -0.1978, brk.localPos.z);
         bGroup.add(hFlange, vFlange, bHole);
         root.add(bGroup);
       }
