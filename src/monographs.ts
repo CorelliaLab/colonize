@@ -4,13 +4,21 @@ import katex from 'katex';
 import { marked } from 'marked';
 import mermaid from 'mermaid';
 
-// Series II (Version 2 — Active Industrialized Robotic Construction Collective)
+// Series III (Version 3 — Active Cooperative Coarse-Fine Robotic Wall Framing & Room Assembly)
+import v3_00 from '../docs/v3-framing/00-index.md?raw';
+import v3_01 from '../docs/v3-framing/01-wall-framing-anatomy-and-slab-erection.md?raw';
+import v3_02 from '../docs/v3-framing/02-fastening-anchoring-and-structural-qa.md?raw';
+import v3_03 from '../docs/v3-framing/03-crew-collaboration-and-coarse-fine-mechanics.md?raw';
+import v3_04 from '../docs/v3-framing/04-system-design-and-demo-plan.md?raw';
+
+// Series II (Version 2 — Industrialized Robotic Construction Collective & Flat-Pack 7-DOF Cell)
 import v2_00 from '../docs/v2-collective/00-index.md?raw';
 import v2_01 from '../docs/v2-collective/01-construction-industry-and-job-sites.md?raw';
 import v2_02 from '../docs/v2-collective/02-manufacturing-ports-and-logistics.md?raw';
 import v2_03 from '../docs/v2-collective/03-aerospace-and-newspace-construction.md?raw';
 import v2_04 from '../docs/v2-collective/04-cross-domain-alignment-and-collective-architecture.md?raw';
 import v2_05 from '../docs/v2-collective/05-system-design-and-specifications.md?raw';
+import v2_06 from '../docs/v2-collective/06-bimanual-flatpack-cabinet-demo.md?raw';
 
 // Series I (Version 1 Archive — Bio-Inspired Stigmergic Swarm Construction)
 import v1_00 from '../docs/v1-swarm/00-index.md?raw';
@@ -26,10 +34,11 @@ import v1_09 from '../docs/v1-swarm/09-workpiece-actuated-assembly.md?raw';
 import v1_10 from '../docs/v1-swarm/10-cranes-and-hanging-rigs.md?raw';
 import v1_11 from '../docs/v1-swarm/11-elevation-trade-study-and-v2-1-architecture.md?raw';
 
-type SeriesVersion = 'v2' | 'v1';
+type SeriesVersion = 'v3' | 'v2' | 'v1';
 
 interface MonographEntry {
   version: SeriesVersion;
+  folder: string;
   id: string;
   group: string;
   code: string;
@@ -38,9 +47,63 @@ interface MonographEntry {
   markdown: string;
 }
 
+const V3_VOLUMES: MonographEntry[] = [
+  {
+    version: 'v3',
+    folder: 'v3-framing',
+    id: 'v3/00-index',
+    group: 'Series III Overview',
+    code: 'INDEX',
+    shortTitle: 'Series III Index, Scope & Glossary',
+    fileName: '00-index.md',
+    markdown: v3_00,
+  },
+  {
+    version: 'v3',
+    folder: 'v3-framing',
+    id: 'v3/01-wall-framing-erection',
+    group: 'Field Framing & Crew Research',
+    code: 'VOL. 01',
+    shortTitle: 'Wall Framing Anatomy & Slab Tilt-Up',
+    fileName: '01-wall-framing-anatomy-and-slab-erection.md',
+    markdown: v3_01,
+  },
+  {
+    version: 'v3',
+    folder: 'v3-framing',
+    id: 'v3/02-fastening-anchoring-qa',
+    group: 'Field Framing & Crew Research',
+    code: 'VOL. 02',
+    shortTitle: 'Fastening, Slab Anchoring, Tie-In & QA',
+    fileName: '02-fastening-anchoring-and-structural-qa.md',
+    markdown: v3_02,
+  },
+  {
+    version: 'v3',
+    folder: 'v3-framing',
+    id: 'v3/03-crew-collaboration',
+    group: 'Field Framing & Crew Research',
+    code: 'VOL. 03',
+    shortTitle: 'Crew Collaboration & Coarse-Fine Mechanics',
+    fileName: '03-crew-collaboration-and-coarse-fine-mechanics.md',
+    markdown: v3_03,
+  },
+  {
+    version: 'v3',
+    folder: 'v3-framing',
+    id: 'v3/04-system-design-plan',
+    group: 'System Design & Demo Plan',
+    code: 'VOL. 04',
+    shortTitle: 'Dual-Robot Room Frame System Design & Plan',
+    fileName: '04-system-design-and-demo-plan.md',
+    markdown: v3_04,
+  },
+];
+
 const V2_VOLUMES: MonographEntry[] = [
   {
     version: 'v2',
+    folder: 'v2-collective',
     id: 'v2/00-index',
     group: 'Series II Overview',
     code: 'INDEX',
@@ -50,6 +113,7 @@ const V2_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v2',
+    folder: 'v2-collective',
     id: 'v2/01-construction',
     group: 'Industry Domain Research',
     code: 'VOL. 01',
@@ -59,6 +123,7 @@ const V2_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v2',
+    folder: 'v2-collective',
     id: 'v2/02-manufacturing-logistics',
     group: 'Industry Domain Research',
     code: 'VOL. 02',
@@ -68,6 +133,7 @@ const V2_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v2',
+    folder: 'v2-collective',
     id: 'v2/03-aerospace-newspace',
     group: 'Industry Domain Research',
     code: 'VOL. 03',
@@ -77,6 +143,7 @@ const V2_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v2',
+    folder: 'v2-collective',
     id: 'v2/04-alignment-synthesis',
     group: 'Synthesis & System Spec',
     code: 'VOL. 04',
@@ -86,6 +153,7 @@ const V2_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v2',
+    folder: 'v2-collective',
     id: 'v2/05-system-spec',
     group: 'Synthesis & System Spec',
     code: 'VOL. 05',
@@ -93,11 +161,22 @@ const V2_VOLUMES: MonographEntry[] = [
     fileName: '05-system-design-and-specifications.md',
     markdown: v2_05,
   },
+  {
+    version: 'v2',
+    folder: 'v2-collective',
+    id: 'v2/06-flatpack-demo',
+    group: 'Experimental Cell Findings',
+    code: 'VOL. 06',
+    shortTitle: 'Bimanual 7-DOF Flat-Pack Cabinet Demo',
+    fileName: '06-bimanual-flatpack-cabinet-demo.md',
+    markdown: v2_06,
+  },
 ];
 
 const V1_VOLUMES: MonographEntry[] = [
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/00-index',
     group: 'Foundations & Benchmark',
     code: 'INDEX',
@@ -107,6 +186,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/01-biology',
     group: 'Foundations & Benchmark',
     code: 'VOL. 01',
@@ -116,6 +196,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/02-robotics',
     group: 'Foundations & Benchmark',
     code: 'VOL. 02',
@@ -125,6 +206,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/03-target',
     group: 'Foundations & Benchmark',
     code: 'VOL. 03',
@@ -134,6 +216,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/04-algorithms',
     group: 'Foundations & Benchmark',
     code: 'VOL. 04',
@@ -143,6 +226,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/05-hardware',
     group: 'Hardware, UX, OSS & Architecture',
     code: 'VOL. 05',
@@ -152,6 +236,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/06-telemetry-ux',
     group: 'Hardware, UX, OSS & Architecture',
     code: 'VOL. 06',
@@ -161,6 +246,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/07-oss-catalog',
     group: 'Hardware, UX, OSS & Architecture',
     code: 'VOL. 07',
@@ -170,6 +256,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/08-architecture',
     group: 'Hardware, UX, OSS & Architecture',
     code: 'VOL. 08',
@@ -179,6 +266,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/09-workpiece-rigs',
     group: 'Elevation Paradigms (Cranes & Rigs)',
     code: 'VOL. 09',
@@ -188,6 +276,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/10-cranes-hanging-rigs',
     group: 'Elevation Paradigms (Cranes & Rigs)',
     code: 'VOL. 10',
@@ -197,6 +286,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
   {
     version: 'v1',
+    folder: 'v1-swarm',
     id: 'v1/11-elevation-trade-study',
     group: 'Elevation Paradigms (Cranes & Rigs)',
     code: 'VOL. 11',
@@ -206,7 +296,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
 ];
 
-const ALL_VOLUMES: MonographEntry[] = [...V2_VOLUMES, ...V1_VOLUMES];
+const ALL_VOLUMES: MonographEntry[] = [...V3_VOLUMES, ...V2_VOLUMES, ...V1_VOLUMES];
 
 interface RenderedResult {
   html: string;
@@ -355,9 +445,10 @@ const elArticle = document.getElementById('monograph-article')!;
 const elTocList = document.getElementById('toc-list')!;
 const elPager = document.getElementById('pager-nav')!;
 const elThemeBtn = document.getElementById('btn-theme-toggle')!;
+const elBtnV3 = document.getElementById('btn-series-v3')!;
 const elBtnV2 = document.getElementById('btn-series-v2')!;
 const elBtnV1 = document.getElementById('btn-series-v1')!;
-const elBtnJumpV2 = document.getElementById('btn-jump-v2')!;
+const elBtnJumpV3 = document.getElementById('btn-jump-v3')!;
 const elArchiveBanner = document.getElementById('archive-banner')!;
 const elTopbarTitle = document.getElementById('topbar-series-title')!;
 const elSidebarLabel = document.getElementById('sidebar-series-label')!;
@@ -365,22 +456,23 @@ const elSidebarNoteText = document.getElementById('sidebar-note-text')!;
 const elSidebarLinks = document.getElementById('sidebar-sim-links')!;
 const elGithubDocs = document.getElementById('link-github-docs') as HTMLAnchorElement;
 
-let currentVolumeId = 'v2/00-index';
+let currentVolumeId = 'v3/00-index';
 let currentDiagrams: { id: string; code: string }[] = [];
 
 function getVolumesForVersion(ver: SeriesVersion): MonographEntry[] {
+  if (ver === 'v3') return V3_VOLUMES;
   return ver === 'v2' ? V2_VOLUMES : V1_VOLUMES;
 }
 
 function resolveHashToVolume(): string {
   const hash = window.location.hash.replace(/^#/, '').trim();
-  if (!hash) return 'v2/00-index';
+  if (!hash) return 'v3/00-index';
   const exact = ALL_VOLUMES.find((v) => v.id === hash);
   if (exact) return exact.id;
   // Backward compatibility for old v1 hashes like #01-biology or #00-index
   const legacyV1 = V1_VOLUMES.find((v) => v.id === `v1/${hash}` || v.fileName === hash);
   if (legacyV1) return legacyV1.id;
-  return 'v2/00-index';
+  return 'v3/00-index';
 }
 
 function renderSidebar(activeVer: SeriesVersion): void {
@@ -409,18 +501,27 @@ function renderSidebar(activeVer: SeriesVersion): void {
   }
 
   // Update version tabs and metadata chrome
+  elBtnV3.classList.toggle('active', activeVer === 'v3');
+  elBtnV3.setAttribute('aria-selected', String(activeVer === 'v3'));
   elBtnV2.classList.toggle('active', activeVer === 'v2');
   elBtnV2.setAttribute('aria-selected', String(activeVer === 'v2'));
   elBtnV1.classList.toggle('active', activeVer === 'v1');
   elBtnV1.setAttribute('aria-selected', String(activeVer === 'v1'));
   elArchiveBanner.hidden = activeVer !== 'v1';
 
-  if (activeVer === 'v2') {
-    elTopbarTitle.textContent = 'Series II · Collective Monographs';
+  if (activeVer === 'v3') {
+    elTopbarTitle.textContent = 'Series III · Coarse-Fine Framing Monographs';
+    elSidebarLabel.textContent = 'Series III · v3 Framing';
+    elSidebarNoteText.innerHTML =
+      'Rendered directly from <code>docs/v3-framing/*.md</code> covering real-world wall framing, slab anchoring, crew teamwork, and our dual-robot room frame architecture.';
+    elSidebarLinks.innerHTML = `<a href="./framing.html">Dual-Robot Room Frame Sim →</a><a href="./flatpack.html">Flat-Pack 7-DOF Cell Sim →</a>`;
+    elGithubDocs.href = 'https://github.com/CorelliaLab/colonize/tree/main/docs/v3-framing';
+  } else if (activeVer === 'v2') {
+    elTopbarTitle.textContent = 'Series II · Collective & Flat-Pack Monographs';
     elSidebarLabel.textContent = 'Series II · v2 Collective';
     elSidebarNoteText.innerHTML =
-      'Rendered directly from <code>docs/v2-collective/*.md</code> covering construction trades, ports/manufacturing, aerospace, alignment &amp; system specs.';
-    elSidebarLinks.innerHTML = `<a href="./index.html">Launch v2 Collective Sim →</a>`;
+      'Rendered directly from <code>docs/v2-collective/*.md</code> covering construction trades, ports/manufacturing, aerospace, system specs &amp; the Flat-Pack 7-DOF demo.';
+    elSidebarLinks.innerHTML = `<a href="./flatpack.html">Flat-Pack 7-DOF Cell Sim →</a><a href="./collective.html">v2 Collective Site Sim →</a>`;
     elGithubDocs.href = 'https://github.com/CorelliaLab/colonize/tree/main/docs/v2-collective';
   } else {
     elTopbarTitle.textContent = 'Series I · Bio-Swarm Archive';
@@ -430,6 +531,17 @@ function renderSidebar(activeVer: SeriesVersion): void {
     elSidebarLinks.innerHTML = `<a href="./v1/vault.html">v1.1 Corbelled Vault Sim →</a><a href="./v1/voxel.html">v1.0 Underground Voxel Sim →</a>`;
     elGithubDocs.href = 'https://github.com/CorelliaLab/colonize/tree/main/docs/v1-swarm';
   }
+}
+
+function resolveMarkdownHref(href: string, activeVer: SeriesVersion): MonographEntry | undefined {
+  const clean = href.split('#')[0];
+  if (!clean.endsWith('.md')) return undefined;
+  // Cross-series relative paths like ../v2-collective/06-bimanual-flatpack-cabinet-demo.md
+  const crossMatch = ALL_VOLUMES.find((v) => clean.includes(`${v.folder}/${v.fileName}`));
+  if (crossMatch) return crossMatch;
+  // Same-series relative paths like 01-wall-framing-anatomy-and-slab-erection.md
+  const activeList = getVolumesForVersion(activeVer);
+  return activeList.find((v) => clean === v.fileName || clean.endsWith(`/${v.fileName}`));
 }
 
 function buildTocAndWireLinks(activeVer: SeriesVersion): void {
@@ -459,10 +571,9 @@ function buildTocAndWireLinks(activeVer: SeriesVersion): void {
     elTocList.appendChild(a);
   });
 
-  const activeList = getVolumesForVersion(activeVer);
   elArticle.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
     const href = link.getAttribute('href') ?? '';
-    if (href.startsWith('#v1/') || href.startsWith('#v2/')) {
+    if (href.startsWith('#v1/') || href.startsWith('#v2/') || href.startsWith('#v3/')) {
       const targetId = href.slice(1);
       if (ALL_VOLUMES.some((v) => v.id === targetId)) {
         link.addEventListener('click', (e) => {
@@ -470,8 +581,8 @@ function buildTocAndWireLinks(activeVer: SeriesVersion): void {
           selectVolume(targetId, true);
         });
       }
-    } else if (href.endsWith('.md')) {
-      const target = activeList.find((v) => href.endsWith(v.fileName));
+    } else if (href.includes('.md')) {
+      const target = resolveMarkdownHref(href, activeVer);
       if (target) {
         link.addEventListener('click', (e) => {
           e.preventDefault();
@@ -515,7 +626,7 @@ function renderPager(activeVer: SeriesVersion): void {
 }
 
 function selectVolume(id: string, pushHash: boolean): void {
-  const vol = ALL_VOLUMES.find((v) => v.id === id) ?? V2_VOLUMES[0];
+  const vol = ALL_VOLUMES.find((v) => v.id === id) ?? V3_VOLUMES[0];
   currentVolumeId = vol.id;
 
   if (pushHash && window.location.hash !== `#${vol.id}`) {
@@ -532,9 +643,10 @@ function selectVolume(id: string, pushHash: boolean): void {
   void renderMermaidDiagrams(diagrams);
 }
 
+elBtnV3.addEventListener('click', () => selectVolume('v3/00-index', true));
 elBtnV2.addEventListener('click', () => selectVolume('v2/00-index', true));
 elBtnV1.addEventListener('click', () => selectVolume('v1/00-index', true));
-elBtnJumpV2.addEventListener('click', () => selectVolume('v2/00-index', true));
+elBtnJumpV3.addEventListener('click', () => selectVolume('v3/00-index', true));
 
 elThemeBtn.addEventListener('click', () => {
   const html = document.documentElement;

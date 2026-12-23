@@ -71,8 +71,9 @@ export class FlatpackHud {
           <button class="btn primary" id="fp-play">❚❚ Pause</button>
           <div class="seg-group" id="fp-speeds"></div>
           <button class="btn" id="fp-reset">↺ Reset</button>
-          <a class="btn" href="./collective.html">v2 Site Overview ↗</a>
-          <a class="btn" href="./monographs.html">Monographs ↗</a>
+          <a class="btn" href="./index.html">← Overview</a>
+          <a class="btn" href="./framing.html">Room Frame ↗</a>
+          <a class="btn" href="./monographs.html#v2/06-flatpack-demo">Monographs ↗</a>
         </div>
       </div>
 

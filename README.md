@@ -1,14 +1,16 @@
-# Colonize — Bimanual 7-DOF Robotic Flat-Pack Assembly & Construction Collective
+# Colonize — Dual-Robot Construction Framing, Flat-Pack Assembly & Robotics Monographs
 
-- **Primary Simulator — Bimanual 7-DOF Flat-Pack Cabinet Assembly Cell (Rapier3D + Toolbelt + Zero-Clipping Verification):** https://corellialab.github.io/colonize/
-  - Real Rapier3D `-9.81 m/s²` rigid-body gravity & dynamic `Fixed` screw joints across 6 cabinet panels and 16 screws
-  - Single bimanual 7-DOF SRS torso robot with waist toolbelt (`Parallel Gripper ↔ Inline DC Nutrunner ↔ 90° Right-Angle Corner Driver` + Auto-Feed Screw Magazine)
-  - Continuous 3D capsule-OBB & inter-arm collision checking (`0` clipping violations verified headlessly by Vitest)
-  - 4 interactive engineering modes: **Full Build + Pop-Out/Cam-Out Retry**, **Clean Nominal**, **Naive Stack (Gravity Collapse Ablation)**, and **Inline-Only (190 mm Corner Clearance Block)**
-- **v2.0 Site Overview (5 Dynamic-Range Construction Collective Builds):** https://corellialab.github.io/colonize/collective.html
-- **Research Monographs (Series II Collective + Series I v1 Archive):** https://corellialab.github.io/colonize/monographs.html
+- **Project Overview & Landing Page:** https://corellialab.github.io/colonize/
+- **Series III Flagship Demo — Dual-Robot (Coarse + Fine) Freestanding Room Frame Cell (`ATLAS-FRAME` + `DEX-FRAME` · Rapier3D):** https://corellialab.github.io/colonize/framing.html
+  - Two collaborating robots build a `3.66 m × 3.05 m × 2.44 m` (`12' × 10' × 8'`) freestanding raw-stud `2×4` room frame (including 1 window wall & 1 door wall) on a cured concrete slab
+  - Every single stud placed & SDWS-screwed individually on the flat assembly apron, tilted up by `ATLAS-FRAME`'s balanced 2-point spreader, match-drilled & bolted with `13 × 1/2"` `Titen HD` concrete slab anchors, braced with temporary `68°` steel kickers + flush `Method LIB` galvanized diagonal straps, tied across all 4 California corners + overlapping double top plates, and certified under an orthogonal `600 N` lateral proof-load test
+  - 5 interactive engineering modes: **Full Build + Fault Recovery**, **Clean Nominal**, **No Method LIB (Racking Ablation)**, **Untied Corners (Seam Tear-Open)**, and **Early Release (Rapier3D Gravity Collapse)**
+  - Continuous `60 Hz` dual-robot zero-clipping collision verification (`0` violations verified headlessly by Vitest `T0–T7`)
+- **Series II Precision Demo — Bimanual 7-DOF Flat-Pack Cabinet Cell (Rapier3D + Toolbelt + Zero-Clipping):** https://corellialab.github.io/colonize/flatpack.html
+- **Series II Site Overview (5 Dynamic-Range Construction Collective Builds):** https://corellialab.github.io/colonize/collective.html
+- **Research Monographs (Series III Framing + Series II Collective + Series I v1 Archive):** https://corellialab.github.io/colonize/monographs.html
 - **Version 1 Archive (Bio-Inspired Stigmergic Swarm Era):**
-  - **v1.1 Corbelled Lunar Vault Swarm (Rapier3D + LSMS Crane / 8-Cable CDPR):** https://corellialab.github.io/colonize/v1/vault.html
+  - **v1.1 Corbelled Lunar Vault Swarm:** https://corellialab.github.io/colonize/v1/vault.html
   - **v1.0 Underground Voxel Moonbase:** https://corellialab.github.io/colonize/v1/voxel.html
   - **Series I Monographs (Vol. 00–11):** https://corellialab.github.io/colonize/monographs.html#v1/00-index
 
@@ -34,9 +36,17 @@ Every build keeps structural framing **raw and exposed** (zero opaque drywall hi
 
 ---
 
-## Series II Research Monographs (`docs/v2-collective/`)
+## Series III Research Monographs (`docs/v3-framing/` — Active)
 
-Rendered online with KaTeX, Mermaid diagrams, dark/paper themes, and an inline **v2 / v1 Version Switcher** at [monographs.html](https://corellialab.github.io/colonize/monographs.html):
+Rendered online with KaTeX, Mermaid diagrams, dark/paper themes, and a **v3 / v2 / v1 Series Switcher** at [monographs.html](https://corellialab.github.io/colonize/monographs.html):
+
+- **INDEX:** [Series III Master Index, Scope & Glossary](./docs/v3-framing/00-index.md)
+- **VOL. 01:** [Wall Framing Anatomy, Ground Assembly & Tilt-Up Erection on a Concrete Slab](./docs/v3-framing/01-wall-framing-anatomy-and-slab-erection.md)
+- **VOL. 02:** [Fastening Schedules, Concrete Anchoring, Wall-to-Wall Tie-In & Structural Verification QA](./docs/v3-framing/02-fastening-anchoring-and-structural-qa.md)
+- **VOL. 03:** [Minute Details of Framing Crew Collaboration & Coarse-Fine Robotic Manipulation Mechanics](./docs/v3-framing/03-crew-collaboration-and-coarse-fine-mechanics.md)
+- **VOL. 04:** [Proposed System Design & Implementation Plan — Dual-Robot Freestanding Room Frame Demo](./docs/v3-framing/04-system-design-and-demo-plan.md)
+
+## Series II Research Monographs (`docs/v2-collective/`)
 
 - **INDEX:** [Series II Master Index, v1 → v2 Pivot & Glossary](./docs/v2-collective/00-index.md)
 - **VOL. 01:** [Real-World Construction — Job-Site Roles, Techniques, Tolerances & Field Robotics](./docs/v2-collective/01-construction-industry-and-job-sites.md)
@@ -44,6 +54,7 @@ Rendered online with KaTeX, Mermaid diagrams, dark/paper themes, and an inline *
 - **VOL. 03:** [Aerospace & NewSpace Manufacturing and Construction (SpaceX, Relativity, Rocket Lab, FAUB)](./docs/v2-collective/03-aerospace-and-newspace-construction.md)
 - **VOL. 04:** [Cross-Domain Alignment, Missing Links & The Automated Collective Pipeline](./docs/v2-collective/04-cross-domain-alignment-and-collective-architecture.md)
 - **VOL. 05:** [System Design, Formal Specifications, Fleet Taxonomy & 2026 3D Engine Trade Study](./docs/v2-collective/05-system-design-and-specifications.md)
+- **VOL. 06:** [Bimanual 7-DOF Flat-Pack Cabinet Assembly Cell — Experimental Findings, Fault Recovery & Scaling Limits](./docs/v2-collective/06-bimanual-flatpack-cabinet-demo.md)
 
 *Archived Series I Monographs (Version 1 Bio-Swarm Era, Vol. 00–11) live cleanly under [`docs/v1-swarm/`](./docs/v1-swarm/00-index.md).*
 

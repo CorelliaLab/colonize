@@ -203,6 +203,10 @@ body {
   box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
 }
 
+.ver-dot.v2 {
+  background: #38bdf8;
+}
+
 .ver-dot.archive {
   background: #f59e0b;
 }

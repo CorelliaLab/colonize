@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Colonize // Dual-Robot Coarse + Fine Freestanding Room Frame Demo</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23c8643b'/%3E%3Cpath d='M8 23h16v-3h-3V9h-3v11h-4V9h-3v11H8z' fill='%23fdfbf7'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Physics-verified 3D browser simulation of two cooperating construction robots — Coarse heavy manipulator ATLAS-FRAME and Fine bimanual 7-DOF manipulator DEX-FRAME — assembling a 4-wall freestanding room frame (with window & door openings) stud-by-stud on a concrete slab, tilting walls upright, match-drilling concrete anchors, locking corners & double top plates, and running a 600 N lateral proof-load test."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <div id="viewport" class="viewport-canvas"></div>
+      <div id="hud-root" class="hud-layer"></div>
+    </div>
+    <script type="module" src="/src/framing/main.ts"></script>
+  </body>
+</html>

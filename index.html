@@ -1,30 +1,316 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Colonize // Bimanual 7-DOF Flat-Pack Cabinet Assembly Cell</title>
+    <title>Colonize — Practical Robots That Build Real Structures Together</title>
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%2338bdf8'/%3E%3Cpath d='M8 22h16v-3H21v-4h-3v-3h-4v3h-3v4H8z' fill='%23070b12'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23c8643b'/%3E%3Cpath d='M8 22h16v-3H21v-4h-3v-3h-4v3h-3v4H8z' fill='%23fdfbf7'/%3E%3C/svg%3E"
     />
     <meta
       name="description"
-      content="Browser-native physics-verified simulation of a single 7-DOF bimanual torso robot with a waist toolbelt assembling a 6-panel flat-pack cabinet: real Rapier3D gravity & screw joints, zero-clipping collision verification, subassembly sequencing, 90° right-angle interior corner tool switching, wrist-cam occlusion handling, and live screw pop-out / cam-out retries."
+      content="Colonize explores how a small team of specialized robots can assemble real structures — from a 7-DOF flat-pack cabinet to a full freestanding 4-wall room frame on a concrete slab — verified in real browser gravity physics."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
   </head>
   <body>
-    <div id="app" class="app-shell">
-      <div id="viewport" class="viewport-canvas"></div>
-      <div id="hud-root" class="hud-layer"></div>
-    </div>
-    <script type="module" src="/src/flatpack/main.ts"></script>
+    <header class="op-header">
+      <div class="op-header-inner">
+        <a href="#top" class="op-brand">
+          <span class="op-brand-dot" aria-hidden="true"></span>
+          <span class="op-brand-text">CorelliaLab // Colonize</span>
+        </a>
+
+        <nav class="op-nav-right" aria-label="Primary navigation">
+          <a href="#demos" class="op-nav-link">Demos</a>
+          <a href="#monographs" class="op-nav-link">Monographs</a>
+          <a href="#overview" class="op-nav-link hide-sm">Overview</a>
+          <a
+            href="https://github.com/CorelliaLab/colonize"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="op-nav-link hide-sm"
+            >GitHub ↗</a
+          >
+          <button
+            type="button"
+            class="op-theme-btn"
+            id="btn-theme-toggle"
+            title="Toggle warm linen / archival dark theme"
+            aria-label="Toggle color theme"
+          >
+            <svg id="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+            <svg id="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="op-main" id="top">
+      <!-- 1. COMPACT HERO -->
+      <section class="op-hero">
+        <div class="op-coord">
+          <span>DECEMBER 2026 &bull; ARTIFACT: COLONIZE</span>
+          <span>/</span>
+          <span class="op-coord-accent">OPEN PERSPECTIVE // ROBOTIC CONSTRUCTION</span>
+        </div>
+
+        <h1 class="op-title">Colonize: How Two Robots Build a Real Room Together</h1>
+
+        <p class="op-subtitle">
+          What does it actually take for robots to build real wood frames and furniture under real gravity—without cheating, clipping, or dropping a wall on the concrete?
+        </p>
+
+        <div class="op-pill-row">
+          <a href="./framing.html" class="op-pill primary">
+            <span class="pill-dot terracotta"></span>
+            <span>Launch Room Frame Demo</span>
+            <span class="op-pill-tag">2 ROBOTS ↗</span>
+          </a>
+          <a href="./flatpack.html" class="op-pill">
+            <span class="pill-dot sage"></span>
+            <span>Flat-Pack 7-DOF Cell</span>
+            <span class="op-pill-tag">LIVE SIM ↗</span>
+          </a>
+          <a href="./monographs.html" class="op-pill">
+            <span class="pill-dot ochre"></span>
+            <span>Research Monographs</span>
+            <span class="op-pill-tag">SERIES I–III ↗</span>
+          </a>
+          <a
+            href="https://github.com/CorelliaLab/colonize"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="op-pill"
+          >
+            <span>CorelliaLab/colonize</span>
+            <span class="op-pill-tag">CODE ↗</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- 2. TOP WALKTHROUGH VIDEO -->
+      <section aria-label="Walkthrough video">
+        <div class="crosshair-box video-card">
+          <div class="video-meta-bar">
+            <div class="video-meta-left">
+              <span class="pill-dot terracotta"></span>
+              <span class="video-meta-title">LATEST RECORDED WALKTHROUGH // BIMANUAL 7-DOF AUTONOMY</span>
+            </div>
+            <div class="video-meta-right">
+              <span class="video-badge" id="video-chapter-badge">00:00 · Cell &amp; DFAA Grasps</span>
+              <a href="./flatpack.html" style="text-decoration:none;color:inherit">Open live sim ↗</a>
+            </div>
+          </div>
+
+          <div class="video-stage">
+            <video
+              id="hero-video"
+              controls
+              playsinline
+              preload="metadata"
+              src="./bimanual_flatpack_autonomy_demo.mp4"
+            >
+              Your browser does not support embedded MP4 playback.
+              <a href="./bimanual_flatpack_autonomy_demo.mp4">Download the walkthrough video.</a>
+            </video>
+          </div>
+
+          <div class="video-chapters">
+            <button type="button" class="chap-btn active" data-chap="0">
+              <span class="chap-time">00:00</span>
+              <span class="chap-name">Cell &amp; DFAA Grasps</span>
+            </button>
+            <button type="button" class="chap-btn" data-chap="1">
+              <span class="chap-time">00:32</span>
+              <span class="chap-name">Bimanual Marriage</span>
+            </button>
+            <button type="button" class="chap-btn" data-chap="2">
+              <span class="chap-time">01:08</span>
+              <span class="chap-name">90° Corner &amp; Faults</span>
+            </button>
+            <button type="button" class="chap-btn" data-chap="3">
+              <span class="chap-time">01:42</span>
+              <span class="chap-name">Live Shove Recovery</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. THIN DEMOS CALLOUT STRIP -->
+      <section class="sec-block" id="demos">
+        <div class="sec-head">
+          <div>
+            <div class="sec-kicker">Interactive Simulators</div>
+            <h2 class="sec-title">Try the Live Demos</h2>
+          </div>
+          <span class="sec-hint">All run in your browser with real 3D physics and interactive fault tests.</span>
+        </div>
+
+        <div class="slim-list">
+          <a href="./framing.html" class="slim-row featured">
+            <span class="slim-badge live">New · Series III</span>
+            <div class="slim-body">
+              <span class="slim-name">Dual-Robot Freestanding Room Frame</span>
+              <span class="slim-desc">Coarse heavy lifter + Fine 7-DOF assembler frame 4 walls stud-by-stud (window &amp; door), bolt to concrete, tie corners, and shove-test for solidity.</span>
+            </div>
+            <span class="slim-cta">Launch ↗</span>
+          </a>
+
+          <a href="./flatpack.html" class="slim-row">
+            <span class="slim-badge sage">Series II Cell</span>
+            <div class="slim-body">
+              <span class="slim-name">Bimanual 7-DOF Flat-Pack Cabinet Cell</span>
+              <span class="slim-desc">One two-armed torso with a waist toolbelt builds a 16-screw cabinet under real gravity—and recovers live when you bump panels or knock screws loose.</span>
+            </div>
+            <span class="slim-cta">Launch ↗</span>
+          </a>
+
+          <a href="./collective.html" class="slim-row">
+            <span class="slim-badge">Series II Site</span>
+            <div class="slim-body">
+              <span class="slim-name">v2 Construction Collective Overview</span>
+              <span class="slim-desc">Five multi-scale builds—from a flat-pack vanity to a wet-concrete bathroom, prefab wet-wall, generator drop, and sloped utility trench.</span>
+            </div>
+            <span class="slim-cta">Launch ↗</span>
+          </a>
+        </div>
+
+        <div class="archive-inline">
+          <span><strong>Earlier experiments (v1 Archive):</strong> Where this started—termites, cranes, and dry-stacked lunar vaults.</span>
+          <div class="archive-inline-links">
+            <a href="./v1/vault.html">v1.1 Corbelled Lunar Vault ↗</a>
+            <a href="./v1/voxel.html">v1.0 Underground Voxel Base ↗</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. THIN MONOGRAPHS CALLOUT STRIP -->
+      <section class="sec-block" id="monographs">
+        <div class="sec-head">
+          <div>
+            <div class="sec-kicker">Research Library</div>
+            <h2 class="sec-title">Read the Monographs</h2>
+          </div>
+          <span class="sec-hint">Full codes, math, crew ethnography, and system specs when you want to go deep.</span>
+        </div>
+
+        <div class="slim-list">
+          <a href="./monographs.html#v3/00-index" class="slim-row featured">
+            <span class="slim-badge live">Series III · 5 Docs</span>
+            <div class="slim-body">
+              <span class="slim-name">Coarse-Fine Wall Framing &amp; Crew Teamwork</span>
+              <span class="slim-desc">How real carpenters build, lift, anchor, brace, and team up on slab walls—and our dual-robot architecture.</span>
+            </div>
+            <span class="slim-cta">Read ↗</span>
+          </a>
+
+          <a href="./monographs.html#v2/00-index" class="slim-row">
+            <span class="slim-badge sage">Series II · 7 Docs</span>
+            <div class="slim-body">
+              <span class="slim-name">Industrial Construction Collective &amp; Flat-Pack Findings</span>
+              <span class="slim-desc">Construction trades, ports/auto/aerospace alignment, SiteOS specs, and our Flat-Pack 7-DOF cell findings (Vol. 06).</span>
+            </div>
+            <span class="slim-cta">Read ↗</span>
+          </a>
+
+          <a href="./monographs.html#v1/00-index" class="slim-row">
+            <span class="slim-badge">Series I · 12 Docs</span>
+            <div class="slim-body">
+              <span class="slim-name">Bio-Inspired Swarms, Cranes &amp; Elevation Paradigms</span>
+              <span class="slim-desc">Archived research on stigmergic climbers, tilt-up/jack-up rigs, hanging cable robots, and crane anti-sway.</span>
+            </div>
+            <span class="slim-cta">Archive ↗</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- 5. LIGHT, BREEZY PLAIN-LANGUAGE OVERVIEW / ABSTRACT -->
+      <section class="sec-block" id="overview">
+        <div class="sec-head">
+          <div>
+            <div class="sec-kicker">The Short Version</div>
+            <h2 class="sec-title">What We’re Building and Why</h2>
+          </div>
+        </div>
+
+        <div class="crosshair-box overview-card survey-grid">
+          <div class="overview-prose">
+            <p>
+              Most robotic construction demos either stack identical blocks like Lego bricks or wave a single giant arm around in empty air. Real buildings are nothing like that. A single small room asks you to hoist an <strong>85 kg framed wall</strong> into the air and hold it dead vertical—and a minute later, drill straight into concrete, line up a wood stud to within a millimeter, and drive a structural screw inside a cramped corner.
+            </p>
+            <p>
+              Instead of waiting for one magical do-everything humanoid, <strong>Colonize</strong> borrows the playbook that already works on real job sites: <strong>pair a strong, steady heavy lifter with a nimble, careful assembler.</strong> First we proved the careful half on a benchtop flat-pack cabinet—real gravity, real screw joints, zero clipping through wood, and live recovery when somebody shoves the workpiece. Now we’re scaling that same honesty up to a full <strong>12 × 10 ft freestanding room frame</strong> on a concrete slab, complete with a real framed window and doorway.
+            </p>
+            <p>
+              Before writing a line of framing code, we studied how veteran framing crews actually pull this off together—down to the tiny habits that keep walls straight and fingers safe. Those real-world tricks shaped every piece of the two-robot demo:
+            </p>
+          </div>
+
+          <div class="tricks-grid">
+            <div class="trick-item">
+              <div class="trick-label">Trick 01 // Build Flat Beside the Footprint</div>
+              <div class="trick-title">Room to breathe on a tight slab</div>
+              <p class="trick-text">
+                Standing walls block you from building the next wall flat inside a small room. Just like real tilt-up crews, our pair builds each wall flat on an open concrete apron beside the room, then swings it upright onto the printed floor lines.
+              </p>
+            </div>
+
+            <div class="trick-item">
+              <div class="trick-label">Trick 02 // Keep the Door Base Connected</div>
+              <div class="trick-title">No floppy doorways during the lift</div>
+              <p class="trick-text">
+                Real framers never cut the bottom board out of a doorway before raising the wall. We bolt a removable steel threshold bar across the door while lifting, then unbolt it cleanly once both sides are anchored down.
+              </p>
+            </div>
+
+            <div class="trick-item">
+              <div class="trick-label">Trick 03 // Never Let Go on a Timer</div>
+              <div class="trick-title">The “you got it?” handoff</div>
+              <p class="trick-text">
+                While the heavy robot holds a standing wall plumb, the fine robot match-drills concrete anchors and locks temporary diagonal kicker braces. The lifter eases off gently to check for any lean before unclamping.
+              </p>
+            </div>
+
+            <div class="trick-item">
+              <div class="trick-label">Trick 04 // Prove It With a Real Shove</div>
+              <div class="trick-title">Bare frames rack unless braced</div>
+              <p class="trick-text">
+                An open stud frame without diagonal bracing folds sideways like a parallelogram. Flush steel diagonal straps keep the skeleton open and visible—and let the heavy robot run a real 600 N push test at the end to prove the room is rock solid.
+              </p>
+            </div>
+          </div>
+
+          <div class="epistemic-note">
+            <strong>Built to be poked at:</strong> Every simulator on this site runs live in your browser with real 3D gravity, collision checks, and failure modes turned on—including buttons to break things on purpose (skip the bracing, skip corner ties, drop an unbolted wall, or shove the frame yourself) so you can judge whether the engineering actually holds up.
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="op-footer">
+      <span>CORELLIALAB // COLONIZE &bull; DECEMBER 2026 &bull; MIT LICENSE</span>
+      <div class="op-footer-links">
+        <a href="./framing.html">Room Frame Sim</a>
+        <a href="./flatpack.html">Flat-Pack Cell</a>
+        <a href="./collective.html">v2 Collective</a>
+        <a href="./monographs.html">Monographs</a>
+        <a href="https://github.com/CorelliaLab/colonize" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/landing/main.ts"></script>
   </body>
 </html>
