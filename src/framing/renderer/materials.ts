@@ -101,7 +101,7 @@ function createConcreteWorkpadTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   // Base sunlit troweled cured concrete tone
-  ctx.fillStyle = '#c8c4bc';
+  ctx.fillStyle = '#b8b4ac';
   ctx.fillRect(0, 0, W, H);
 
   // Subtle concrete troweling & aggregate mottling (deterministic pseudo-random)
@@ -268,7 +268,7 @@ function createGravelGroundTexture(): THREE.CanvasTexture {
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#aba69c';
+  ctx.fillStyle = '#8d887f';
   ctx.fillRect(0, 0, 512, 512);
 
   let s = 133791;
@@ -280,8 +280,8 @@ function createGravelGroundTexture(): THREE.CanvasTexture {
     const x = rnd() * 512;
     const y = rnd() * 512;
     const sz = 1.5 + rnd() * 3.5;
-    const v = Math.round(132 + rnd() * 68);
-    ctx.fillStyle = `rgb(${v + 4}, ${v}, ${v - 8})`;
+    const v = Math.round(108 + rnd() * 62);
+    ctx.fillStyle = `rgb(${v + 5}, ${v + 1}, ${v - 7})`;
     ctx.fillRect(x, y, sz, sz);
   }
   const tex = new THREE.CanvasTexture(canvas);

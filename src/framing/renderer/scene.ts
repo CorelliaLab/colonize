@@ -11,7 +11,7 @@ import {
   ToneMappingMode,
 } from 'postprocessing';
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   APRON_BOTTOM_Z,
   APRON_CX,
@@ -93,12 +93,15 @@ export class FramingSceneManager {
   constructor(container: HTMLElement) {
     this.container = container;
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2('#dde6ee', 0.018);
+    this.scene.background = new THREE.Color('#c8d9e9');
+    // Linear distance fog starts beyond the entire active workpad (0-26 m = 0% haze!)
+    // and smoothly blends only the far gravel horizon into the sky dome.
+    this.scene.fog = new THREE.Fog('#d3e0ec', 26, 76);
 
     const w = Math.max(320, container.clientWidth);
     const h = Math.max(240, container.clientHeight);
 
-    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.08, 120);
+    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.08, 140);
     const hero = FRAMING_CAMERA_PRESETS[0];
     this.camera.position.set(hero.pos.x, hero.pos.y, hero.pos.z);
 
@@ -112,7 +115,7 @@ export class FramingSceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 0.96;
     container.appendChild(this.renderer.domElement);
 
     this.mats = new FramingMaterials();
@@ -127,7 +130,7 @@ export class FramingSceneManager {
     this.controls = new CameraControls(this.camera, this.renderer.domElement);
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 1.1;
-    this.controls.maxDistance = 24;
+    this.controls.maxDistance = 26;
     this.controls.maxPolarAngle = Math.PI * 0.485;
     void this.controls.setLookAt(
       hero.pos.x,
@@ -150,39 +153,74 @@ export class FramingSceneManager {
   }
 
   private buildSkyAndLighting(): void {
-    // Physical Preetham Architectural Daylight Sky
-    const sky = new Sky();
-    sky.scale.setScalar(180);
-    const skyUniforms = sky.material.uniforms;
-    skyUniforms['turbidity'].value = 3.2;
-    skyUniforms['rayleigh'].value = 1.45;
-    skyUniforms['mieCoefficient'].value = 0.004;
-    skyUniforms['mieDirectionalG'].value = 0.82;
-
     const sunDir = new THREE.Vector3();
-    const phi = THREE.MathUtils.degToRad(90 - 38); // crisp 38° mid-morning architectural sun!
-    const theta = THREE.MathUtils.degToRad(138);
-    sunDir.setFromSphericalCoords(1, phi, theta);
-    skyUniforms['sunPosition'].value.copy(sunDir);
-    this.scene.add(sky);
+    const phi = THREE.MathUtils.degToRad(90 - 38); // crisp 38° mid-morning architectural sun
+    const theta = THREE.MathUtils.degToRad(142);
+    sunDir.setFromSphericalCoords(1, phi, theta).normalize();
 
-    // Generate crisp PMREM reflections from our physical sky
+    // Calibrated LDR Architectural Daylight Sky Dome:
+    // Keeps sky radiance strictly < 0.95 linear so mipmap BloomEffect never bleeds white haze!
+    const skyGeo = new THREE.SphereGeometry(105, 32, 20);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTopColor: { value: new THREE.Color('#5a98d4') },
+        uMidColor: { value: new THREE.Color('#97c1e6') },
+        uHorizonColor: { value: new THREE.Color('#d3e0ec') },
+        uGroundColor: { value: new THREE.Color('#959088') },
+        uSunDir: { value: sunDir.clone() },
+      },
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTopColor;
+        uniform vec3 uMidColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uGroundColor;
+        uniform vec3 uSunDir;
+        varying vec3 vWorldDir;
+        void main() {
+          vec3 d = normalize(vWorldDir);
+          float h = d.y;
+          vec3 col;
+          if (h >= 0.0) {
+            float t1 = smoothstep(0.0, 0.24, h);
+            float t2 = smoothstep(0.18, 0.85, h);
+            col = mix(uHorizonColor, uMidColor, t1);
+            col = mix(col, uTopColor, t2);
+            float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
+            col += vec3(0.12, 0.10, 0.06) * pow(sunAmt, 24.0);
+            col = min(col, vec3(0.92));
+          } else {
+            col = mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.15, h));
+          }
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(skyGeo, skyMat);
+    this.scene.add(skyDome);
+
+    // Calibrated studio/daylight PMREM reflections (avoids HDR Sky IBL blow-out)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const skyScene = new THREE.Scene();
-    const skyClone = new Sky();
-    skyClone.scale.setScalar(100);
-    skyClone.material.uniforms['turbidity'].value = 3.2;
-    skyClone.material.uniforms['rayleigh'].value = 1.45;
-    skyClone.material.uniforms['sunPosition'].value.copy(sunDir);
-    skyScene.add(skyClone);
-    this.scene.environment = pmrem.fromScene(skyScene, 0.04).texture;
-    this.scene.environmentIntensity = 0.78;
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.56;
     pmrem.dispose();
 
-    const hemi = new THREE.HemisphereLight('#e0f2fe', '#948d82', 0.85);
+    const hemi = new THREE.HemisphereLight('#dbeafe', '#78716c', 0.54);
     this.scene.add(hemi);
 
-    const sunLight = new THREE.DirectionalLight('#fff6e5', 2.45);
+    const sunLight = new THREE.DirectionalLight('#fff5e4', 2.15);
     sunLight.position.copy(sunDir).multiplyScalar(18);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
@@ -192,12 +230,12 @@ export class FramingSceneManager {
     sunLight.shadow.camera.right = 9.5;
     sunLight.shadow.camera.top = 8.5;
     sunLight.shadow.camera.bottom = -8.5;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.bias = -0.0004;
     sunLight.shadow.normalBias = 0.02;
     this.scene.add(sunLight);
 
-    const skyFill = new THREE.DirectionalLight('#bae6fd', 0.58);
-    skyFill.position.set(-9, 6, -7);
+    const skyFill = new THREE.DirectionalLight('#93c5fd', 0.42);
+    skyFill.position.set(-10, 7, -8);
     this.scene.add(skyFill);
   }
 
@@ -434,9 +472,9 @@ export class FramingSceneManager {
       composer.addPass(new RenderPass(this.scene, this.camera));
 
       const n8ao = new N8AOPostPass(this.scene, this.camera, w, h);
-      n8ao.configuration.aoRadius = 0.55;
+      n8ao.configuration.aoRadius = 0.52;
       n8ao.configuration.distanceFalloff = 1.25;
-      n8ao.configuration.intensity = 1.45;
+      n8ao.configuration.intensity = 1.55;
       n8ao.configuration.halfRes = true;
       n8ao.configuration.gammaCorrection = false;
       n8ao.setQualityMode('Performance');
@@ -444,8 +482,9 @@ export class FramingSceneManager {
 
       const bloom = new BloomEffect({
         mipmapBlur: true,
-        luminanceThreshold: 1.05,
-        intensity: 0.32,
+        luminanceThreshold: 1.25,
+        luminanceSmoothing: 0.25,
+        intensity: 0.2,
       });
       const smaa = new SMAAEffect({ preset: SMAAPreset.MEDIUM });
       const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
