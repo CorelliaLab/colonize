@@ -73,11 +73,16 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(dist3(eastArmFk.tipPos, EAST_MAIN_BREAKER_POS)).toBeLessThan(1e-4);
   });
 
-  it('T1: NOMINAL mode builds & dresses 1,500 kVA transformer, passes 6/6 NETA gates, energizes ~640 kW online with 0 collisions & 0 boundary faults', async () => {
+  it('T1: NOMINAL mode builds transformer from bare concrete slab (6 core/coil modules + 5 tank panels + external dress-out), passes 6/6 NETA gates, energizes ~640 kW online with 0 collisions & 0 boundary faults', async () => {
     const sim = await SubstationAssemblySimulation.create('NOMINAL');
     const seenPairs = new Map<string, number>();
     let snap = sim.getSnapshot();
-    for (let i = 0; i < 16000; i++) {
+    // Verify slab starts completely bare at t = 0!
+    expect(snap.components['tx_base_skid'].status).toBe('STAGED');
+    expect(snap.metrics.coreModulesMounted).toBe(0);
+    expect(snap.metrics.tankPanelsMounted).toBe(0);
+
+    for (let i = 0; i < 18000; i++) {
       sim.stepFixed();
       snap = sim.getSnapshot();
       for (const v of snap.collision.violations) {
@@ -97,6 +102,8 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(snap.metrics.missionHaltedReason).toBeNull();
     expect(snap.metrics.missionComplete).toBe(true);
     expect(snap.metrics.cadweldsDone).toBe(6);
+    expect(snap.metrics.coreModulesMounted).toBe(6);
+    expect(snap.metrics.tankPanelsMounted).toBe(5);
     expect(snap.metrics.radiatorsMounted).toBe(4);
     expect(snap.metrics.hvBushingsMounted).toBe(3);
     expect(snap.metrics.lvBushingsMounted).toBe(4);
@@ -118,10 +125,12 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
 
   it('T2: FULL_RECOVERY catches & resolves H2 porcelain sway, loose Phase-B Belleville bolt (DLRO + dropped bolt), and +2.5% DETC tap (TTR)', async () => {
     const sim = await SubstationAssemblySimulation.create('FULL_RECOVERY');
-    const snap = sim.stepUntilComplete(240);
+    const snap = sim.stepUntilComplete(260);
 
     expect(snap.metrics.missionHaltedReason).toBeNull();
     expect(snap.metrics.missionComplete).toBe(true);
+    expect(snap.metrics.coreModulesMounted).toBe(6);
+    expect(snap.metrics.tankPanelsMounted).toBe(5);
     expect(snap.metrics.netaGatesPassed).toBe(6);
     expect(snap.metrics.faultsRecovered).toBeGreaterThanOrEqual(3);
     expect(snap.droppedHardware.length).toBeGreaterThanOrEqual(1);

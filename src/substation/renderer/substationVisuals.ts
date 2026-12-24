@@ -13,8 +13,10 @@ import {
   GANTRY_CROSSARM_Y,
   GANTRY_X,
   HV_PHASE_Z,
+  KITTING_D,
   KITTING_DECK_Y,
   KITTING_SKID_CENTER,
+  KITTING_W,
   PAD_CURB_Y,
   PAD_D,
   PAD_FLOOR_Y,
@@ -26,6 +28,7 @@ import {
   PPG_LINE_CLAMP_POSITIONS,
   SUBSTATION_COMPONENTS,
   TANK_GROUND_PADS,
+  TX_COIL_X,
   TX_HV_BUSHING_X,
   TX_HV_BUSHING_Z,
   TX_HV_CAP_Y,
@@ -111,6 +114,7 @@ export class SubstationWorldVisual {
   private mogNeedle!: THREE.Mesh;
   private detcWheel!: THREE.Group;
   private x0NeutralStrap!: THREE.Mesh;
+  private tankGroundRisers: THREE.Mesh[] = [];
   private ppgJumpers: THREE.Mesh[] = [];
   private ppgGroundClamp!: THREE.Mesh;
   private vacuumHose!: THREE.Mesh;
@@ -190,16 +194,16 @@ export class SubstationWorldVisual {
     yard.receiveShadow = true;
     this.root.add(yard);
 
-    // Subtle perimeter steel fence posts on North, West & East edges (keeps South camera open!)
+    // Subtle perimeter steel fence posts on North edge (keeps South camera open!)
     const postGeo = new THREE.CylinderGeometry(0.035, 0.035, 2.2, 8);
     for (let x = -13.5; x <= 13.5; x += 3.0) {
       const p = new THREE.Mesh(postGeo, this.mats.galvanizedSteel);
-      p.position.set(x, 1.1, -7.2);
+      p.position.set(x, 1.1, -7.65);
       this.root.add(p);
     }
     const topRail = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 27.0, 8), this.mats.galvanizedSteel);
     topRail.rotation.z = Math.PI / 2;
-    topRail.position.set(0, 2.15, -7.2);
+    topRail.position.set(0, 2.15, -7.65);
     this.root.add(topRail);
 
     // CENTER CONCRETE OIL-CONTAINMENT SLAB (NEC 450.27 / IEEE 980)
@@ -246,12 +250,24 @@ export class SubstationWorldVisual {
       this.root.add(pier);
     }
 
-    // North Equipment Kitting Skid resting solidly on yard gravel
-    const skid = new THREE.Mesh(new THREE.BoxGeometry(5.6, KITTING_DECK_Y, 1.8), this.mats.darkSteel);
+    // North Modular Laydown & Kitting Deck resting solidly on yard gravel
+    const skid = new THREE.Mesh(new THREE.BoxGeometry(KITTING_W, KITTING_DECK_Y, KITTING_D), this.mats.darkSteel);
     skid.position.set(KITTING_SKID_CENTER.x, KITTING_DECK_Y / 2, KITTING_SKID_CENTER.z);
     skid.castShadow = true;
     skid.receiveShadow = true;
     this.root.add(skid);
+
+    // Vertical Tank-Panel Transport Stillage Guide Posts on Rear-Left Laydown Bay (supports 5 upright steel panels!)
+    for (const sx of [-2.82, -0.62]) {
+      const baseRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 1.56), this.mats.safetyYellow);
+      baseRail.position.set(sx, KITTING_DECK_Y + 0.03, -6.24);
+      this.root.add(baseRail);
+      for (const sz of [-5.52, -5.8, -6.08, -6.36, -6.64, -6.96]) {
+        const peg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.92, 0.05), this.mats.safetyYellow);
+        peg.position.set(sx, KITTING_DECK_Y + 0.46, sz);
+        this.root.add(peg);
+      }
+    }
 
     // Mobile Vacuum-Degasification & Oil Bowser Trailer at NE apron (grounded wheels + tank!)
     const vacGrp = new THREE.Group();
@@ -413,88 +429,33 @@ export class SubstationWorldVisual {
   private buildCenterTransformerBase(): void {
     const g = new THREE.Group();
 
-    // Two heavy structural steel I-beam tank skids bolted squarely onto concrete pedestal (y = 0.22..0.32)
-    for (const sz of [-0.54, 0.54]) {
-      const skid = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.24, 0.1, 0.18), this.mats.darkSteel);
-      skid.position.set(0, PAD_PEDESTAL_Y + 0.05, sz);
-      skid.castShadow = true;
-      g.add(skid);
-    }
+    // BARE CONCRETE SLAB AT t = 0!
+    // Crisp high-visibility painted layout lines on the bare concrete transformer pedestal
+    // showing the exact footprint where ATLAS-SUB & DEX-MECH will assemble the modular transformer.
+    const chalkMat = new THREE.MeshBasicMaterial({ color: '#eab308' });
+    const lineY = PAD_PEDESTAL_Y + 0.004;
+    const nLine = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.2, 0.004, 0.032), chalkMat);
+    nLine.position.set(0, lineY, -TX_TANK_D / 2 - 0.04);
+    const sLine = nLine.clone();
+    sLine.position.z = TX_TANK_D / 2 + 0.04;
+    const wLine = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.004, TX_TANK_D + 0.12), chalkMat);
+    wLine.position.set(-TX_TANK_W / 2 - 0.08, lineY, 0);
+    const eLine = wLine.clone();
+    eLine.position.x = TX_TANK_W / 2 + 0.08;
+    g.add(nLine, sLine, wLine, eLine);
 
-    // Main Stripped ANSI 70 Gray Substation Transformer Tank
-    const tank = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W, TX_TANK_H, TX_TANK_D), this.mats.ansi70Gray);
-    tank.position.set(0, TX_SKID_TOP_Y + TX_TANK_H / 2, 0);
-    tank.castShadow = true;
-    tank.receiveShadow = true;
-    this.registerFlirMesh(tank);
-    g.add(tank);
-
-    // Top bolted tank cover flange rim
-    const lid = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.12, 0.08, TX_TANK_D + 0.12), this.mats.darkSteel);
-    lid.position.set(0, TX_ROOF_Y, 0);
-    g.add(lid);
-
-    // 3 Raised Cylindrical Steel HV Bushing Turrets (y = 2.32..2.54 m!)
-    for (const bz of TX_HV_BUSHING_Z) {
-      const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.22, 16), this.mats.ansi70Gray);
-      turret.position.set(TX_HV_BUSHING_X, TX_ROOF_Y + 0.11, bz);
-      turret.castShadow = true;
-      g.add(turret);
-    }
-
-    // Cantilevered Steel Surge-Arrester Mounting Brackets welded directly to West tank wall!
-    for (const bz of TX_HV_BUSHING_Z) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.14), this.mats.galvanizedSteel);
-      arm.position.set(-1.18, 2.26, bz);
-      g.add(arm);
-    }
-
-    // 8 DN80 Radiator Pipe Necks & Rotating Butterfly Isolation Valve Handles (4 North + 4 South)
-    for (const rx of [-0.48, 0.48]) {
-      for (const signZ of [-1, 1]) {
-        for (const ry of [0.66, 1.98]) {
-          const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.18, 12), this.mats.darkSteel);
-          neck.rotation.x = Math.PI / 2;
-          neck.position.set(rx, ry, signZ * 0.81);
-          g.add(neck);
-          const handle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.032, 0.032), this.mats.valveBlue);
-          handle.position.set(rx + 0.09, ry, signZ * 0.82);
-          g.add(handle);
-          this.radiatorValveHandles.push(handle);
-        }
+    // 4 Embedded Steel Seismic Anchor Bolt Pockets flush in the bare concrete pedestal
+    for (const ax of [-1.06, 1.06]) {
+      for (const az of [-0.54, 0.54]) {
+        const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.012, 0.18), this.mats.darkSteel);
+        pocket.position.set(ax, PAD_PEDESTAL_Y + 0.005, az);
+        const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.07, 8), this.mats.galvanizedSteel);
+        stud.position.set(ax, PAD_PEDESTAL_Y + 0.035, az);
+        g.add(pocket, stud);
       }
     }
 
-    // Twin Steel A-Frame Conservator Brackets welded solidly to Tank Roof (supporting Conservator at y = 3.12!)
-    for (const az of [-0.52, 0.52]) {
-      const legA = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.68, 0.07), this.mats.ansi70Gray);
-      legA.position.set(0.34, TX_ROOF_Y + 0.34, az);
-      legA.rotation.z = -0.22;
-      const legB = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.68, 0.07), this.mats.ansi70Gray);
-      legB.position.set(0.7, TX_ROOF_Y + 0.34, az);
-      legB.rotation.z = 0.22;
-      g.add(legA, legB);
-    }
-
-    // Side Marshalling / Relay Control Cabinet & DETC Off-Circuit Tap-Changer Handwheel
-    const marshBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.92, 0.58), this.mats.ansi70Gray);
-    marshBox.position.set(-1.18, 1.25, 0.0);
-    marshBox.castShadow = true;
-    g.add(marshBox);
-
-    this.detcWheel = new THREE.Group();
-    this.detcWheel.position.set(-1.14, 1.88, 0.45);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.022, 8, 18), this.mats.safetyYellow);
-    rim.rotation.y = Math.PI / 2;
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.03), this.mats.safetyYellow);
-    this.detcWheel.add(rim, spoke);
-    g.add(this.detcWheel);
-
-    // East LV Throat Box Flange & Removable X0 Neutral Copper Grounding Strap
-    const lvFlange = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 1.22), this.mats.darkSteel);
-    lvFlange.position.set(1.09, TX_LV_THROAT_Y, 0);
-    g.add(lvFlange);
-
+    // Removable X0 Neutral Copper Grounding Strap (appears when DEX bonds X0 -> tank ground pad)
     this.x0NeutralStrap = makeTubeFromPoints(
       [
         { x: 1.28, y: TX_LV_THROAT_Y, z: TX_LV_BUSHING_Z[3] },
@@ -818,29 +779,310 @@ export class SubstationWorldVisual {
         ];
         const grp = new THREE.Group();
         grp.add(makeTubeFromPoints(loopPts, 0.022, this.mats.copper, 40));
-        // Diagonal copper risers bonding the transformer tank pads!
-        grp.add(
-          makeTubeFromPoints(
-            [
-              { x: -3.35, y: 0.05, z: -2.75 },
-              { x: -1.65, y: 0.25, z: -1.15 },
-              TANK_GROUND_PADS[0],
-            ],
-            0.018,
-            this.mats.copper,
-            12,
-          ),
-          makeTubeFromPoints(
-            [
-              { x: 3.35, y: 0.05, z: 2.75 },
-              { x: 1.65, y: 0.25, z: 1.15 },
-              TANK_GROUND_PADS[1],
-            ],
-            0.018,
-            this.mats.copper,
-            12,
-          ),
+        // Diagonal copper risers bonding the transformer tank base skid (shown only once base skid is seated & Cadwelded!)
+        const riser1 = makeTubeFromPoints(
+          [
+            { x: -3.35, y: 0.05, z: -2.75 },
+            { x: -1.65, y: 0.25, z: -1.15 },
+            TANK_GROUND_PADS[0],
+          ],
+          0.018,
+          this.mats.copper,
+          12,
         );
+        const riser2 = makeTubeFromPoints(
+          [
+            { x: 3.35, y: 0.05, z: 2.75 },
+            { x: 1.65, y: 0.25, z: 1.15 },
+            TANK_GROUND_PADS[1],
+          ],
+          0.018,
+          this.mats.copper,
+          12,
+        );
+        riser1.visible = false;
+        riser2.visible = false;
+        this.tankGroundRisers.push(riser1, riser2);
+        grp.add(riser1, riser2);
+        obj = grp;
+      } else if (spec.role === 'TX_BASE_SKID') {
+        const grp = new THREE.Group();
+        // Twin heavy structural steel I-beam skid rails resting squarely on concrete pedestal (local y: -0.08..+0.02)
+        for (const sz of [-0.54, 0.54]) {
+          const skidRail = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.24, 0.1, 0.18), this.mats.darkSteel);
+          skidRail.position.set(0, -0.03, sz);
+          skidRail.castShadow = true;
+          skidRail.receiveShadow = true;
+          grp.add(skidRail);
+        }
+        // Welded oil-tight steel tank floor plate (local y: +0.02..+0.08 -> world y = 0.32..0.38!)
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.12, 0.06, TX_TANK_D + 0.12), this.mats.darkSteel);
+        plate.position.y = 0.05;
+        plate.castShadow = true;
+        plate.receiveShadow = true;
+        grp.add(plate);
+        // Authentic IEEE white-epoxy interior floor lining
+        const liner = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W - 0.08, 0.01, TX_TANK_D - 0.08), this.mats.interiorWhiteEpoxy);
+        liner.position.y = 0.082;
+        liner.receiveShadow = true;
+        grp.add(liner);
+        // Black Viton perimeter base flange gasket strip
+        const gN = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.02, 0.012, 0.05), this.mats.vitonGasket);
+        gN.position.set(0, 0.084, -TX_TANK_D / 2 + 0.02);
+        const gS = gN.clone();
+        gS.position.z = TX_TANK_D / 2 - 0.02;
+        const gW = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, TX_TANK_D + 0.02), this.mats.vitonGasket);
+        gW.position.set(-TX_TANK_W / 2 + 0.02, 0.084, 0);
+        const gE = gW.clone();
+        gE.position.x = TX_TANK_W / 2 - 0.02;
+        grp.add(gN, gS, gW, gE);
+        // 4 Seismic Hold-Down Cleats + 2 Copper-Faced Diagonal NEMA 4-Hole Grounding Pads!
+        for (const ax of [-1.06, 1.06]) {
+          for (const az of [-0.54, 0.54]) {
+            const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.14), this.mats.galvanizedSteel);
+            cleat.position.set(ax, -0.06, az);
+            grp.add(cleat);
+          }
+        }
+        for (const padPt of TANK_GROUND_PADS) {
+          const pad = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.14), this.mats.copper);
+          pad.position.set(padPt.x, 0.04, padPt.z);
+          grp.add(pad);
+        }
+        obj = grp;
+      } else if (spec.role === 'TX_CORE_YOKE') {
+        const grp = new THREE.Group();
+        const isTop = spec.id === 'tx_core_top_yoke';
+        // Step-lap CRGO grain-oriented silicon steel yoke beam
+        const yoke = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.2, 0.22), this.mats.siliconSteelLaminated);
+        yoke.castShadow = true;
+        yoke.receiveShadow = true;
+        grp.add(yoke);
+        // Twin structural dark-steel core-clamping C-channels + tie bolts
+        for (const cz of [-0.145, 0.145]) {
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.18, 0.055), this.mats.darkSteel);
+          beam.position.z = cz;
+          beam.castShadow = true;
+          grp.add(beam);
+        }
+        for (const bx of [-0.74, -0.28, 0.28, 0.74]) {
+          const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.36, 8), this.mats.brass);
+          bolt.rotation.x = Math.PI / 2;
+          bolt.position.x = bx;
+          grp.add(bolt);
+        }
+        if (!isTop) {
+          // Bottom yoke insulating Kraft pressboard feet resting squarely on tank floor
+          for (const fx of [-0.62, 0.0, 0.62]) {
+            const foot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.34), this.mats.kraftPressboard);
+            foot.position.set(fx, -0.1, 0);
+            grp.add(foot);
+          }
+        } else {
+          // Top yoke Kraft axial press-rings & tie-rod bosses locking the 3 coil stacks!
+          for (const cx of TX_COIL_X) {
+            const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.04, 18), this.mats.kraftPressboard);
+            ring.position.set(cx, -0.1, 0);
+            grp.add(ring);
+          }
+          for (const tx of [-0.78, 0.78]) {
+            const lug = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.34), this.mats.galvanizedSteel);
+            lug.position.set(tx, 0.1, 0);
+            grp.add(lug);
+          }
+        }
+        obj = grp;
+      } else if (spec.role === 'TX_CORE_COIL') {
+        const grp = new THREE.Group();
+        // 1. Stepped Vertical CRGO Laminated Silicon-Steel Core Limb
+        const limb = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.2, 0.16), this.mats.siliconSteelLaminated);
+        limb.castShadow = true;
+        grp.add(limb);
+        // 2. Inner Concentric 480 V Helical/Foil Copper LV Winding
+        const lvCoil = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.128, 1.06, 20), this.mats.tinCopper);
+        grp.add(lvCoil);
+        // 3. Tan Kraft Pressboard High-Voltage Barrier Cylinder + Top/Bottom Radial Clamping Blocks
+        const barrier = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.152, 1.12, 20), this.mats.kraftPressboard);
+        grp.add(barrier);
+        for (const by of [-0.56, 0.56]) {
+          const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.055, 20), this.mats.kraftPressboard);
+          collar.position.y = by;
+          grp.add(collar);
+        }
+        // 4. Outer 13.8 kV Stacked Copper Disc HV Winding (10 crisp gleaming discs separated by oil cooling ducts!)
+        for (let d = 0; d < 10; d++) {
+          const dy = -0.45 + d * 0.1;
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.072, 22), this.mats.copper);
+          disc.position.y = dy;
+          disc.castShadow = true;
+          this.registerFlirMesh(disc);
+          grp.add(disc);
+        }
+        // Vertical Kraft oil-duct spacer ribs around outside of disc stack
+        for (let s = 0; s < 6; s++) {
+          const ang = (s * Math.PI) / 3;
+          const rib = new THREE.Mesh(new THREE.BoxGeometry(0.022, 1.08, 0.022), this.mats.kraftPressboard);
+          rib.position.set(Math.cos(ang) * 0.215, 0, Math.sin(ang) * 0.215);
+          grp.add(rib);
+        }
+        // Top copper winding riser tails ready for internal Delta/Wye bus connection
+        const hvTail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 8), this.mats.copper);
+        hvTail.position.set(-0.08, 0.62, -0.14);
+        const lvTail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.02), this.mats.tinCopper);
+        lvTail.position.set(0.08, 0.62, 0.14);
+        grp.add(hvTail, lvTail);
+        obj = grp;
+      } else if (spec.role === 'TX_INTERNAL_BUS') {
+        const grp = new THREE.Group();
+        // West 13.8 kV Delta (Δ) Copper Jumper Rail + 3 Upward Flexible Draw-Lead Loops
+        const hvRail = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.035, 0.045), this.mats.copper);
+        hvRail.position.set(0, 0.02, -0.14);
+        grp.add(hvRail);
+        for (const cx of TX_COIL_X) {
+          const tap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.16, 8), this.mats.copper);
+          tap.position.set(cx, 0.08, -0.14);
+          grp.add(tap);
+        }
+        // Horizontal 5-Position De-Energized Tap Changer (DETC) Insulating Bar + Brass Contacts
+        const detcTube = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.44, 12), this.mats.kraftPressboard);
+        detcTube.rotation.z = Math.PI / 2;
+        detcTube.position.set(-0.04, 0.06, -0.02);
+        grp.add(detcTube);
+        for (let k = -2; k <= 2; k++) {
+          const contact = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.032, 12), this.mats.brass);
+          contact.rotation.z = Math.PI / 2;
+          contact.position.set(k * 0.24, 0.06, -0.02);
+          grp.add(contact);
+        }
+        // East 480Y/277 V Wye Neutral (X0) Star-Point Bar + 4 Heavy Flat Copper Exit Leads!
+        const wyeBar = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.05, 0.032), this.mats.tinCopper);
+        wyeBar.position.set(0.04, 0.02, 0.16);
+        grp.add(wyeBar);
+        for (const lz of [-0.18, -0.06, 0.06, 0.18]) {
+          const lead = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.038, 0.028), this.mats.tinCopper);
+          lead.position.set(0.55, 0.03, lz);
+          grp.add(lead);
+        }
+        obj = grp;
+      } else if (spec.role === 'TX_TANK_PANEL') {
+        const grp = new THREE.Group();
+        const isNS = spec.id === 'tx_panel_north' || spec.id === 'tx_panel_south';
+        if (isNS) {
+          const signZ = spec.id === 'tx_panel_north' ? -1 : 1;
+          // Outer ANSI 70 sky-gray structural steel plate + inner white-epoxy liner + Viton flange border
+          const ext = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W, TX_TANK_H, 0.055), this.mats.ansi70Gray);
+          ext.position.z = signZ * 0.015;
+          ext.castShadow = true;
+          ext.receiveShadow = true;
+          this.registerFlirMesh(ext);
+          const intr = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W - 0.1, TX_TANK_H - 0.08, 0.025), this.mats.interiorWhiteEpoxy);
+          intr.position.z = -signZ * 0.025;
+          // Vertical stiffening ribs on outside
+          for (const rx of [-0.94, 0.0, 0.94]) {
+            const rib = new THREE.Mesh(new THREE.BoxGeometry(0.06, TX_TANK_H - 0.06, 0.045), this.mats.ansi70Gray);
+            rib.position.set(rx, 0, signZ * 0.05);
+            grp.add(rib);
+          }
+          // Perimeter Viton gasket & steel bolt flange frame
+          const flTop = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.04, 0.06, 0.09), this.mats.darkSteel);
+          flTop.position.y = TX_TANK_H * 0.5 - 0.03;
+          const flBot = flTop.clone();
+          flBot.position.y = -TX_TANK_H * 0.5 + 0.03;
+          grp.add(ext, intr, flTop, flBot);
+
+          // 4 Welded DN80 Radiator Pipe Necks & Animated Blue Butterfly Isolation Valve Handles!
+          for (const rx of [-0.48, 0.48]) {
+            for (const worldRy of [0.66, 1.98]) {
+              const localY = worldRy - (TX_SKID_TOP_Y + TX_TANK_H * 0.5);
+              const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.18, 12), this.mats.darkSteel);
+              neck.rotation.x = Math.PI / 2;
+              neck.position.set(rx, localY, signZ * 0.1);
+              grp.add(neck);
+              const handle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.032, 0.032), this.mats.valveBlue);
+              handle.position.set(rx + 0.09, localY, signZ * 0.11);
+              grp.add(handle);
+              this.radiatorValveHandles.push(handle);
+            }
+          }
+        } else {
+          const signX = spec.id === 'tx_panel_west' ? -1 : 1;
+          const ext = new THREE.Mesh(new THREE.BoxGeometry(0.055, TX_TANK_H, TX_TANK_D), this.mats.ansi70Gray);
+          ext.position.x = signX * 0.015;
+          ext.castShadow = true;
+          ext.receiveShadow = true;
+          this.registerFlirMesh(ext);
+          const intr = new THREE.Mesh(new THREE.BoxGeometry(0.025, TX_TANK_H - 0.08, TX_TANK_D - 0.1), this.mats.interiorWhiteEpoxy);
+          intr.position.x = -signX * 0.025;
+          const flTop = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, TX_TANK_D + 0.04), this.mats.darkSteel);
+          flTop.position.y = TX_TANK_H * 0.5 - 0.03;
+          const flBot = flTop.clone();
+          flBot.position.y = -TX_TANK_H * 0.5 + 0.03;
+          grp.add(ext, intr, flTop, flBot);
+
+          if (spec.id === 'tx_panel_west') {
+            // 3 Cantilevered Galvanized Surge-Arrester Mounting Brackets welded directly to West wall!
+            const panelCenterY = TX_SKID_TOP_Y + TX_TANK_H * 0.5;
+            for (const bz of TX_HV_BUSHING_Z) {
+              const arm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.14), this.mats.galvanizedSteel);
+              arm.position.set(-0.17, 2.26 - panelCenterY, bz);
+              grp.add(arm);
+            }
+            // Side Marshalling / Relay Control Cabinet & DETC Off-Circuit Tap-Changer Handwheel
+            const marshBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.92, 0.58), this.mats.ansi70Gray);
+            marshBox.position.set(-0.17, 1.25 - panelCenterY, 0.0);
+            marshBox.castShadow = true;
+            grp.add(marshBox);
+
+            this.detcWheel = new THREE.Group();
+            this.detcWheel.position.set(-0.13, 1.88 - panelCenterY, 0.45);
+            const rim = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.022, 8, 18), this.mats.safetyYellow);
+            rim.rotation.y = Math.PI / 2;
+            const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.03), this.mats.safetyYellow);
+            this.detcWheel.add(rim, spoke);
+            grp.add(this.detcWheel);
+          } else {
+            // East LV 2,000 A Throat Box Flange welded to East wall!
+            const panelCenterY = TX_SKID_TOP_Y + TX_TANK_H * 0.5;
+            const lvFlange = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 1.22), this.mats.darkSteel);
+            lvFlange.position.set(0.08, TX_LV_THROAT_Y - panelCenterY, 0);
+            grp.add(lvFlange);
+          }
+        }
+        obj = grp;
+      } else if (spec.role === 'TX_TOP_COVER') {
+        const grp = new THREE.Group();
+        // Bolted Top Tank Cover Plate + Underside Viton Gasket Rim
+        const lid = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.12, 0.08, TX_TANK_D + 0.12), this.mats.darkSteel);
+        lid.castShadow = true;
+        lid.receiveShadow = true;
+        this.registerFlirMesh(lid);
+        const topDeck = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.04, 0.02, TX_TANK_D + 0.04), this.mats.ansi70Gray);
+        topDeck.position.y = 0.045;
+        const gasket = new THREE.Mesh(new THREE.BoxGeometry(TX_TANK_W + 0.06, 0.015, TX_TANK_D + 0.06), this.mats.vitonGasket);
+        gasket.position.y = -0.045;
+        // Inspection manhole cover
+        const manhole = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.05, 16), this.mats.darkSteel);
+        manhole.position.set(0.12, 0.07, -0.35);
+        grp.add(lid, topDeck, gasket, manhole);
+
+        // 3 Raised Cylindrical Steel HV Bushing Turrets (H1, H2, H3 -> top at world y = 2.54 m!)
+        for (const bz of TX_HV_BUSHING_Z) {
+          const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.22, 16), this.mats.ansi70Gray);
+          turret.position.set(TX_HV_BUSHING_X, 0.11, bz);
+          turret.castShadow = true;
+          grp.add(turret);
+        }
+
+        // Twin Structural Steel A-Frame Conservator Brackets welded to Top Cover (supporting Conservator at world y = 3.12!)
+        for (const az of [-0.52, 0.52]) {
+          const legA = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.68, 0.07), this.mats.ansi70Gray);
+          legA.position.set(0.34, 0.34, az);
+          legA.rotation.z = -0.22;
+          const legB = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.68, 0.07), this.mats.ansi70Gray);
+          legB.position.set(0.7, 0.34, az);
+          legB.rotation.z = 0.22;
+          grp.add(legA, legB);
+        }
         obj = grp;
       } else if (spec.role === 'RADIATOR_BANK') {
         const grp = new THREE.Group();
@@ -1149,6 +1391,8 @@ export class SubstationWorldVisual {
     this.mogNeedle.rotation.z = 1.15 - sw.oilFillFrac * 1.55;
     this.detcWheel.rotation.x = (sw.detcTapIndex - 2) * 0.7;
     this.x0NeutralStrap.visible = sw.x0NeutralBonded;
+    if (this.tankGroundRisers[0]) this.tankGroundRisers[0].visible = Boolean(snap.joints['cadweld_tank_1']?.seated);
+    if (this.tankGroundRisers[1]) this.tankGroundRisers[1].visible = Boolean(snap.joints['cadweld_tank_2']?.seated);
 
     // ASTM F855 PPG Ground Stud & Phase Jumpers
     this.ppgGroundClamp.visible = sw.ppgGroundClampAttached;

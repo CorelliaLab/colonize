@@ -53,15 +53,19 @@ function isRobotPairExempt(a: Capsule3D, b: Capsule3D): boolean {
 }
 
 function isObbPairExempt(cap: Capsule3D, obb: Obb3D, ex: SubstationCollisionExemptions): boolean {
-  // Tighten Series III exemptions: NO broad wall-level exemption!
-  // Only the specific active tool tip touching the specific component being worked on is exempt.
+  // Tightened Series IV exemptions: NO broad chassis exemptions!
+  // Only active tool tips touching the component being assembled or ATLAS's active spreader on the target piece are exempt.
   if (obb.owner === 'PORCELAIN') {
     if (cap.id.endsWith('_tool') && ex.dexActiveComponentId === obb.id) return true;
     if (cap.id === 'atlas_bushing_vertical_sling' && ex.atlasActiveComponentId === obb.id) return true;
     return false;
   }
-  if (obb.id === 'tx_main_tank' && (cap.id.endsWith('_tool') || cap.id.startsWith('volt_arm_'))) {
-    return true;
+  if (obb.owner === 'TANK_PART' || obb.id === 'tx_main_tank') {
+    if (cap.id.endsWith('_tool') || cap.id.startsWith('volt_arm_')) return true;
+    if (cap.owner === 'ATLAS' && (cap.id.startsWith('atlas_radiator_') || cap.id.startsWith('atlas_gantry_')) && ex.atlasActiveComponentId === obb.id) {
+      return true;
+    }
+    return false;
   }
   if ((obb.id === 'west_generator_container' || obb.id === 'east_switchboard') && cap.owner === 'VOLT_ARM') {
     return true;

@@ -28,6 +28,9 @@ import {
   GOAB_HANDLE_POS,
   GROUND_ROD_POSITIONS,
   HV_PHASE_Z,
+  KITTING_D,
+  KITTING_SKID_CENTER,
+  KITTING_W,
   PPG_GROUND_STUD_POS,
   PPG_LINE_CLAMP_POSITIONS,
   Q_IDENTITY,
@@ -39,6 +42,7 @@ import {
   TX_HV_CAP_Y,
   TX_LV_BUSHING_Z,
   TX_LV_THROAT_Y,
+  TX_ROOF_Y,
   TX_TURRET_TOP_Y,
   VACUUM_RIG_POS,
   WEST_GEN_BREAKER_POS,
@@ -57,6 +61,7 @@ import type {
   NetaGateRecord,
   PhaseId,
   Pose3D,
+  Quat,
   StationId,
   SubstationMetrics,
   SubstationSimMode,
@@ -97,6 +102,28 @@ function lerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
   return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, z: a.z + (b.z - a.z) * u };
 }
 
+function slerpQuat(a: Quat, b: Quat, t: number): Quat {
+  const u = Math.max(0, Math.min(1, t));
+  let bx = b.x;
+  let by = b.y;
+  let bz = b.z;
+  let bw = b.w;
+  let dot = a.x * bx + a.y * by + a.z * bz + a.w * bw;
+  if (dot < 0) {
+    dot = -dot;
+    bx = -bx;
+    by = -by;
+    bz = -bz;
+    bw = -bw;
+  }
+  const rx = a.x + (bx - a.x) * u;
+  const ry = a.y + (by - a.y) * u;
+  const rz = a.z + (bz - a.z) * u;
+  const rw = a.w + (bw - a.w) * u;
+  const len = Math.hypot(rx, ry, rz, rw) || 1;
+  return { x: rx / len, y: ry / len, z: rz / len, w: rw / len };
+}
+
 function lerpAngle(a: number, b: number, t: number): number {
   return a + wrapPi(b - a) * Math.max(0, Math.min(1, t));
 }
@@ -132,8 +159,8 @@ function segmentIntersectsRectXZ(
 
 /**
  * Obstacle-aware substation yard router:
- * Prevents wheeled robots from cutting diagonally through tx_main_tank or kitting_skid_deck,
- * automatically steering along the perimeter service aisles!
+ * Prevents wheeled robots from cutting diagonally through the center transformer footprint
+ * or North modular laydown deck, automatically steering along the perimeter service aisles!
  */
 function driveAroundObstacles(cur: Vec3, dst: Vec3, maxStep: number, margin: number): Vec3 {
   if (maxStep >= 50) return { ...dst };
@@ -142,16 +169,16 @@ function driveAroundObstacles(cur: Vec3, dst: Vec3, maxStep: number, margin: num
   const txMinZ = -0.75 - margin;
   const txMaxZ = 0.75 + margin;
 
-  const skidMinX = -2.8 - margin;
-  const skidMaxX = 2.8 + margin;
-  const skidMinZ = -5.55 - margin;
-  const skidMaxZ = -3.75 + margin;
+  const skidMinX = KITTING_SKID_CENTER.x - KITTING_W / 2 - margin;
+  const skidMaxX = KITTING_SKID_CENTER.x + KITTING_W / 2 + margin;
+  const skidMinZ = KITTING_SKID_CENTER.z - KITTING_D / 2 - margin;
+  const skidMaxZ = KITTING_SKID_CENTER.z + KITTING_D / 2 + margin;
 
   let waypoint: Vec3 = dst;
 
-  // 1. Avoid cutting through the North Kitting Skid (route cleanly south of skid along Z = -2.85 walkway!)
+  // 1. Avoid cutting through the North Modular Laydown Deck (route cleanly south of deck along Z = -2.6 walkway!)
   if (segmentIntersectsRectXZ(cur.x, cur.z, dst.x, dst.z, skidMinX, skidMaxX, skidMinZ, skidMaxZ)) {
-    const safeSouthZ = skidMaxZ + 0.35; // -2.55 m open walkway between skid and concrete pad!
+    const safeSouthZ = skidMaxZ + 0.35;
     const safeSideX = cur.x >= 0 ? skidMaxX + 0.35 : skidMinX - 0.35;
     if (cur.x > skidMinX && cur.x < skidMaxX && cur.z < safeSouthZ) {
       waypoint = { x: safeSideX, y: cur.y, z: cur.z };
@@ -163,7 +190,7 @@ function driveAroundObstacles(cur: Vec3, dst: Vec3, maxStep: number, margin: num
     return moveTowardVec3(cur, waypoint, maxStep);
   }
 
-  // 2. Avoid cutting through the central Transformer Tank
+  // 2. Avoid cutting through the central Transformer Footprint
   if (segmentIntersectsRectXZ(cur.x, cur.z, dst.x, dst.z, txMinX, txMaxX, txMinZ, txMaxZ)) {
     const crossZ = Math.sign(cur.z) !== Math.sign(dst.z) && Math.abs(cur.z) > 0.9 && Math.abs(dst.z) > 0.9;
     const crossX = !crossZ && Math.sign(cur.x) !== Math.sign(dst.x) && Math.abs(cur.x) > 1.2 && Math.abs(dst.x) > 1.2;
@@ -590,32 +617,31 @@ export class SubstationAssemblySimulation {
     });
 
     // =========================================================================
-    // PHASE 2: IEEE 80 GROUNDING GRID & EXOTHERMIC CADWELD WELDS
+    // PHASE 2: BARE SLAB GROUNDING GRID & STEEL TANK BASE SKID ANCHORING
     // =========================================================================
     if (this.mode !== 'MISSING_GROUND_GRID') {
       add({
         phase: 'PHASE_2_GROUND_GRID',
-        durationSec: 6.5,
+        durationSec: 4.5,
         station: 'CENTER_TX',
         focus: 'FOCUS_CENTER_PAD',
-        plainTitle: 'Building the Copper Grounding Grid (Exothermic Cadweld)',
-        plainSub: 'DEX-MECH bonds 4 copper ground rods and 2 tank pads with high-heat Cadweld copper fusion.',
-        eeDetail: 'IEEE 80 / IEEE 837: #4/0 AWG Cu perimeter loop + 6 Cadweld joints (target R_g ≤ 5.0 Ω)',
+        plainTitle: 'Bare Concrete Slab: Laying Copper Ground Grid & Rods',
+        plainSub: 'Starting on an empty containment slab, DEX-MECH Cadwelds 4 corner ground rods and the perimeter copper loop.',
+        eeDetail: 'IEEE 80 / IEEE 837: #4/0 AWG Cu perimeter loop + 4 corner Cadweld rods around bare slab',
         onEnter: (s) => {
           s.dexToolR = 'CADWELD_IGNITER';
           s.dexActionL = 'Holding graphite Cadweld mold';
-          s.dexActionR = 'Firing electronic Cadweld copper-oxide welds';
+          s.dexActionR = 'Firing exothermic Cadweld ground-rod welds';
         },
         onTick: (s, u) => {
-          if (u > 0.12) {
+          if (u > 0.14) {
             s.physics.setComponentPose('ground_grid_loop', COMPONENT_MAP['ground_grid_loop'].installedPose, 'INSTALLED');
           }
-          const idx = Math.min(5, Math.floor(u * 6));
-          const subU = u * 6 - idx;
-          const weldPts = [...GROUND_ROD_POSITIONS, ...TANK_GROUND_PADS];
-          const wp = weldPts[idx];
-          const standOffX = wp.x < 0 ? wp.x - 1.15 : wp.x + 1.15;
-          const standOffZ = idx < 4 ? (wp.z < 0 ? wp.z - 0.7 : wp.z + 0.7) : wp.z < 0 ? -1.95 : 1.95;
+          const idx = Math.min(3, Math.floor(u * 4));
+          const subU = u * 4 - idx;
+          const wp = GROUND_ROD_POSITIONS[idx];
+          const standOffX = wp.x < 0 ? wp.x - 1.1 : wp.x + 1.1;
+          const standOffZ = wp.z < 0 ? wp.z - 0.7 : wp.z + 0.7;
           s.dexTargetBase = {
             pos: { x: standOffX, y: 0, z: standOffZ },
             yaw: Math.atan2(wp.x - standOffX, wp.z - standOffZ),
@@ -623,16 +649,14 @@ export class SubstationAssemblySimulation {
           };
           s.dexTargetTcpR = { x: wp.x, y: wp.y + 0.14, z: wp.z };
           s.dexTargetAxisR = { x: 0, y: -1, z: 0 };
-          s.dexStatusR = subU > 0.45 && subU < 0.82 ? 'WELDING' : 'DRIVING';
-          s.cadweldFlashActive = subU > 0.5 && subU < 0.78;
+          s.dexStatusR = subU > 0.42 && subU < 0.82 ? 'WELDING' : 'DRIVING';
+          s.cadweldFlashActive = subU > 0.48 && subU < 0.76;
           s.cadweldFlashPos = { x: wp.x, y: wp.y + 0.16, z: wp.z };
 
-          if (subU > 0.72) {
-            if (idx < 4) {
-              const rId = `ground_rod_${idx + 1}`;
-              s.physics.setComponentPose(rId, COMPONENT_MAP[rId].installedPose, 'TORQUED');
-            }
-            const jId = idx < 4 ? `cadweld_rod_${idx + 1}` : `cadweld_tank_${idx - 3}`;
+          if (subU > 0.7) {
+            const rId = `ground_rod_${idx + 1}`;
+            s.physics.setComponentPose(rId, COMPONENT_MAP[rId].installedPose, 'TORQUED');
+            const jId = `cadweld_rod_${idx + 1}`;
             if (!s.joints[jId].seated) {
               s.joints[jId].seated = true;
               s.joints[jId].torqueNm = 100;
@@ -643,16 +667,13 @@ export class SubstationAssemblySimulation {
           s.cadweldFlashActive = false;
           s.dexStatusR = 'OFF';
           s.dexTargetTcpR = null;
+          s.physics.setComponentPose('ground_grid_loop', COMPONENT_MAP['ground_grid_loop'].installedPose, 'INSTALLED');
           for (let i = 1; i <= 4; i++) {
             s.physics.setComponentPose(`ground_rod_${i}`, COMPONENT_MAP[`ground_rod_${i}`].installedPose, 'TORQUED');
             s.joints[`cadweld_rod_${i}`].seated = true;
             s.joints[`cadweld_rod_${i}`].torqueNm = 100;
           }
-          s.joints['cadweld_tank_1'].seated = true;
-          s.joints['cadweld_tank_1'].torqueNm = 100;
-          s.joints['cadweld_tank_2'].seated = true;
-          s.joints['cadweld_tank_2'].torqueNm = 100;
-          s.logEvent('GROUND', 'IEEE 80 ground grid bonded with 6/6 Cadweld joints (R_g ≈ 2.8 Ω).', 'ok');
+          s.logEvent('GROUND', 'Bare slab perimeter #4/0 Cu loop & 4 corner Cadweld ground rods complete.', 'ok');
         },
       });
     } else {
@@ -670,6 +691,454 @@ export class SubstationAssemblySimulation {
       });
     }
 
+    // 2B: Set Heavy Steel Tank Base Skid onto Bare Concrete Pedestal, Bolt Seismic Anchors & Cadweld Diagonal Tank Pads!
+    add({
+      phase: 'PHASE_2_GROUND_GRID',
+      durationSec: 5.0,
+      station: 'CENTER_TX',
+      focus: 'FOCUS_CENTER_PAD',
+      plainTitle: 'Setting Steel Tank Base Skid & Anchoring to Bare Concrete Slab',
+      plainSub: 'ATLAS hoists the 480 kg steel floor plate onto the yellow layout marks while DEX anchors & grounds it.',
+      eeDetail: 'Site-Assembled Transformer (SAT): Steel I-Beam Skid + White-Epoxy Floor + Seismic Bolts + 2 Diagonal Cadwelds',
+      onEnter: (s) => {
+        s.atlasTool = 'RADIATOR_SPREADER';
+        s.atlasTargetBasePos = { x: -3.55, y: 0, z: -3.25 };
+        s.atlasTargetBaseYaw = 0.45;
+        s.dexToolR = 'M16_TORQUE_WRENCH';
+        s.dexTargetBase = { pos: { x: 1.85, y: 0, z: 2.15 }, yaw: -2.45, mastHeightM: 1.05 };
+        s.atlasAction = 'Hoisting 480 kg steel tank base skid onto bare concrete slab';
+        s.dexActionR = 'Bolting seismic anchors & Cadwelding diagonal tank pads';
+      },
+      onTick: (s, u) => {
+        const spec = COMPONENT_MAP['tx_base_skid'];
+        const pStart = spec.stagedPose.pos;
+        const pMid: Vec3 = { x: 0.5, y: 2.65, z: -2.6 };
+        const pEnd = spec.installedPose.pos;
+        if (u < 0.46) {
+          const k = smoothstep(u / 0.46);
+          const cur = k < 0.5 ? lerpVec3(pStart, pMid, k * 2) : lerpVec3(pMid, pEnd, (k - 0.5) * 2);
+          s.atlasHoldingId = 'tx_base_skid';
+          s.atlasTargetTcp = { x: cur.x, y: cur.y + 0.45, z: cur.z };
+          s.physics.setComponentPose('tx_base_skid', { pos: cur, quat: Q_IDENTITY }, 'CARRIED_ATLAS');
+        } else {
+          s.physics.setComponentPose('tx_base_skid', spec.installedPose, 'INSTALLED');
+          // Retract ATLAS spreader cleanly UP before clearing hold
+          s.atlasTargetTcp = { x: pEnd.x, y: pEnd.y + 1.55, z: pEnd.z };
+          if (u > 0.54) s.atlasHoldingId = null;
+
+          if (u < 0.68) {
+            s.dexToolR = 'M16_TORQUE_WRENCH';
+            s.dexTargetTcpR = { x: 1.06, y: 0.34, z: 0.54 };
+            s.dexTargetAxisR = { x: 0, y: -1, z: 0 };
+            s.dexStatusR = 'DRIVING';
+            if (u > 0.64) {
+              s.joints['tx_base_anchors'].seated = true;
+              s.joints['tx_base_anchors'].torqueNm = 95;
+            }
+          } else if (s.mode !== 'MISSING_GROUND_GRID') {
+            s.dexToolR = 'CADWELD_IGNITER';
+            const padIdx = u < 0.84 ? 1 : 0;
+            const wp = TANK_GROUND_PADS[padIdx];
+            s.dexTargetBase =
+              padIdx === 1
+                ? { pos: { x: 2.05, y: 0, z: 1.85 }, yaw: -2.3, mastHeightM: 1.0 }
+                : { pos: { x: -2.15, y: 0, z: -2.05 }, yaw: 0.72, mastHeightM: 1.0 };
+            s.dexTargetTcpR = { x: wp.x, y: wp.y + 0.08, z: wp.z };
+            s.dexTargetAxisR = { x: 0, y: -1, z: 0 };
+            const subW = padIdx === 1 ? (u - 0.68) / 0.16 : (u - 0.84) / 0.16;
+            s.dexStatusR = subW > 0.35 && subW < 0.8 ? 'WELDING' : 'DRIVING';
+            s.cadweldFlashActive = subW > 0.42 && subW < 0.76;
+            s.cadweldFlashPos = { x: wp.x, y: wp.y + 0.1, z: wp.z };
+            if (subW > 0.7) {
+              const jId = padIdx === 1 ? 'cadweld_tank_2' : 'cadweld_tank_1';
+              s.joints[jId].seated = true;
+              s.joints[jId].torqueNm = 100;
+            }
+          }
+        }
+      },
+      onExit: (s) => {
+        s.atlasHoldingId = null;
+        s.cadweldFlashActive = false;
+        s.dexStatusR = 'OFF';
+        s.dexTargetTcpR = null;
+        s.physics.setComponentPose('tx_base_skid', COMPONENT_MAP['tx_base_skid'].installedPose, 'TORQUED');
+        s.joints['tx_base_anchors'].seated = true;
+        s.joints['tx_base_anchors'].torqueNm = 95;
+        if (s.mode !== 'MISSING_GROUND_GRID') {
+          s.joints['cadweld_tank_1'].seated = true;
+          s.joints['cadweld_tank_1'].torqueNm = 100;
+          s.joints['cadweld_tank_2'].seated = true;
+          s.joints['cadweld_tank_2'].torqueNm = 100;
+          s.logEvent('BASE', 'Steel tank base skid anchored to concrete slab & bonded (6/6 Cadweld joints, R_g ≈ 2.8 Ω).', 'ok');
+        } else {
+          s.logEvent('BASE', 'Steel tank base skid anchored to concrete slab (ground grid omitted!).', 'warn');
+        }
+      },
+    });
+
+    // =========================================================================
+    // PHASE 2B: MODULAR 3-PHASE CRGO IRON CORE & CONCENTRIC COPPER COIL ACTIVE PART
+    // =========================================================================
+    // 2B-1: Set Bottom CRGO Silicon-Steel Core Yoke
+    add({
+      phase: 'PHASE_2B_CORE_COILS',
+      durationSec: 3.4,
+      station: 'CENTER_TX',
+      focus: 'FOCUS_CENTER_CORE',
+      plainTitle: 'Building the Transformer Core: Bottom Laminated Steel Yoke',
+      plainSub: 'ATLAS seats the grain-oriented silicon-steel bottom yoke on insulating pressboard blocks inside the floor plate.',
+      eeDetail: 'IEEE C57.12.00 Active Part: Step-Lap CRGO Bottom Core Yoke (320 kg) on Kraft Pressboard Feet',
+      onEnter: (s) => {
+        s.atlasTool = 'RADIATOR_SPREADER';
+        s.atlasTargetBasePos = { x: -3.55, y: 0, z: -3.25 };
+        s.atlasTargetBaseYaw = 0.45;
+        s.dexTargetBase = { pos: { x: 1.05, y: 0, z: 2.15 }, yaw: Math.PI - 0.35, mastHeightM: 1.15 };
+        s.atlasAction = 'Hoisting 320 kg CRGO bottom core yoke onto base skid';
+        s.dexActionR = 'Verifying bottom yoke alignment & pressboard insulation blocks';
+      },
+      onTick: (s, u) => {
+        const spec = COMPONENT_MAP['tx_core_bottom_yoke'];
+        const pStart = spec.stagedPose.pos;
+        const pMid: Vec3 = { x: -0.95, y: 2.45, z: -2.5 };
+        const pEnd = spec.installedPose.pos;
+        if (u < 0.65) {
+          const k = smoothstep(u / 0.65);
+          const cur = k < 0.5 ? lerpVec3(pStart, pMid, k * 2) : lerpVec3(pMid, pEnd, (k - 0.5) * 2);
+          s.atlasHoldingId = 'tx_core_bottom_yoke';
+          s.atlasTargetTcp = { x: cur.x, y: cur.y + 0.36, z: cur.z };
+          s.physics.setComponentPose('tx_core_bottom_yoke', { pos: cur, quat: Q_IDENTITY }, 'CARRIED_ATLAS');
+        } else {
+          s.physics.setComponentPose('tx_core_bottom_yoke', spec.installedPose, 'TORQUED');
+          s.atlasTargetTcp = { x: pEnd.x, y: pEnd.y + 1.55, z: pEnd.z };
+          if (u > 0.76) s.atlasHoldingId = null;
+        }
+      },
+      onExit: (s) => {
+        s.atlasHoldingId = null;
+        s.physics.setComponentPose('tx_core_bottom_yoke', COMPONENT_MAP['tx_core_bottom_yoke'].installedPose, 'TORQUED');
+        s.logEvent('CORE', 'Bottom CRGO laminated silicon-steel core yoke seated on Kraft pressboard blocks.', 'ok');
+      },
+    });
+
+    // 2B-2..4: Stack Phase A, Phase B, Phase C Concentric LV/HV Copper Coil Modules!
+    (['a', 'b', 'c'] as const).forEach((ph, idx) => {
+      const id = `tx_phase_${ph}_coil`;
+      const phLabel = ph.toUpperCase();
+      const spec = COMPONENT_MAP[id];
+      add({
+        phase: 'PHASE_2B_CORE_COILS',
+        durationSec: 3.3,
+        station: 'CENTER_TX',
+        focus: 'FOCUS_CENTER_CORE',
+        plainTitle: `Stacking Phase ${phLabel} Copper Winding Module (${idx + 1} of 3)`,
+        plainSub: 'Each phase packs a 480 V inner coil, pressboard barrier, and stacked 13.8 kV copper disc windings on an iron leg.',
+        eeDetail: `Phase ${phLabel} Concentric Core-Coil (265 kg): Inner 480 V Helical LV + Kraft Duct + Outer 13.8 kV Disc HV`,
+        onEnter: (s) => {
+          s.atlasTool = 'RADIATOR_SPREADER';
+          s.atlasTargetBasePos = { x: -3.55, y: 0, z: -3.25 };
+          s.atlasTargetBaseYaw = 0.45;
+          s.dexTargetBase = { pos: { x: spec.installedPose.pos.x + 0.65, y: 0, z: 2.15 }, yaw: Math.PI - 0.25, mastHeightM: 1.45 };
+          s.atlasAction = `Hoisting Phase ${phLabel} concentric LV/HV copper coil (265 kg)`;
+          s.dexActionR = `Guiding Phase ${phLabel} coil stack onto CRGO bottom yoke`;
+        },
+        onTick: (s, u) => {
+          const pStart = spec.stagedPose.pos;
+          const pHover: Vec3 = { x: spec.installedPose.pos.x, y: 2.65, z: spec.installedPose.pos.z };
+          const pEnd = spec.installedPose.pos;
+          if (u < 0.72) {
+            const k = smoothstep(u / 0.72);
+            const cur = k < 0.55 ? lerpVec3(pStart, pHover, k / 0.55) : lerpVec3(pHover, pEnd, (k - 0.55) / 0.45);
+            if (k < 0.55) cur.y += Math.sin((k / 0.55) * Math.PI) * 0.45;
+            s.atlasHoldingId = id;
+            s.atlasTargetTcp = { x: cur.x, y: cur.y + 0.72, z: cur.z };
+            s.physics.setComponentPose(id, { pos: cur, quat: Q_IDENTITY }, 'CARRIED_ATLAS');
+          } else {
+            s.physics.setComponentPose(id, spec.installedPose, 'TORQUED');
+            s.atlasTargetTcp = { x: pEnd.x, y: pEnd.y + 1.55, z: pEnd.z };
+            if (u > 0.82) s.atlasHoldingId = null;
+          }
+        },
+        onExit: (s) => {
+          s.atlasHoldingId = null;
+          s.physics.setComponentPose(id, spec.installedPose, 'TORQUED');
+          if (idx === 2) {
+            s.logEvent('CORE', 'All 3 concentric 480 V / 13.8 kV copper coil stacks (Phase A, B, C) seated!', 'ok');
+          }
+        },
+      });
+    });
+
+    // 2B-5: Lock Top CRGO Core Yoke & Torque Core-Clamp Tie-Rods
+    add({
+      phase: 'PHASE_2B_CORE_COILS',
+      durationSec: 3.5,
+      station: 'CENTER_TX',
+      focus: 'FOCUS_CENTER_CORE',
+      plainTitle: 'Closing the Magnetic Core: Top Laminated Yoke & Tie-Clamps',
+      plainSub: 'ATLAS bridges all three coil legs with the top iron yoke while DEX torques the axial coil clamping bolts.',
+      eeDetail: 'CRGO Top Yoke (310 kg) + Axial Press-Rings & Structural Tie-Clamps (85 N·m short-circuit bracing)',
+      onEnter: (s) => {
+        s.atlasTool = 'RADIATOR_SPREADER';
+        s.atlasTargetBasePos = { x: -3.55, y: 0, z: -3.25 };
+        s.atlasTargetBaseYaw = 0.45;
+        s.dexToolR = 'M16_TORQUE_WRENCH';
+        s.dexTargetBase = { pos: { x: 0.75, y: 0, z: 2.05 }, yaw: Math.PI - 0.35, mastHeightM: 1.88 };
+        s.atlasAction = 'Lowering 310 kg CRGO top yoke across all 3 core limbs';
+        s.dexActionR = 'Torquing core-clamp tie-bolts to 85 N·m';
+      },
+      onTick: (s, u) => {
+        const spec = COMPONENT_MAP['tx_core_top_yoke'];
+        const pStart = spec.stagedPose.pos;
+        const pHover: Vec3 = { x: 0.0, y: 2.95, z: 0.0 };
+        const pEnd = spec.installedPose.pos;
+        if (u < 0.56) {
+          const k = smoothstep(u / 0.56);
+          const cur = k < 0.55 ? lerpVec3(pStart, pHover, k / 0.55) : lerpVec3(pHover, pEnd, (k - 0.55) / 0.45);
+          s.atlasHoldingId = 'tx_core_top_yoke';
+          s.atlasTargetTcp = { x: cur.x, y: cur.y + 0.34, z: cur.z };
+          s.physics.setComponentPose('tx_core_top_yoke', { pos: cur, quat: Q_IDENTITY }, 'CARRIED_ATLAS');
+        } else {
+          s.physics.setComponentPose('tx_core_top_yoke', spec.installedPose, 'INSTALLED');
+          s.atlasTargetTcp = { x: pEnd.x, y: pEnd.y + 1.15, z: pEnd.z };
+          if (u > 0.65) s.atlasHoldingId = null;
+          s.dexTargetTcpR = { x: 0.0, y: 2.12, z: 0.28 };
+          s.dexTargetAxisR = { x: -0.35, y: -0.45, z: -0.82 };
+          s.dexStatusR = 'DRIVING';
+          if (u > 0.88) {
+            s.joints['tx_core_tie_bolts'].seated = true;
+            s.joints['tx_core_tie_bolts'].torqueNm = 85;
+            s.physics.setComponentStatus('tx_core_top_yoke', 'TORQUED');
+          }
+        }
+      },
+      onExit: (s) => {
+        s.atlasHoldingId = null;
+        s.dexStatusR = 'OFF';
+        s.dexTargetTcpR = null;
+        s.physics.setComponentPose('tx_core_top_yoke', COMPONENT_MAP['tx_core_top_yoke'].installedPose, 'TORQUED');
+        s.joints['tx_core_tie_bolts'].seated = true;
+        s.joints['tx_core_tie_bolts'].torqueNm = 85;
+        s.logEvent('CORE', 'Closed 3-phase magnetic core clamped to 85 N·m (short-circuit braced).', 'ok');
+      },
+    });
+
+    // 2B-6: Bolt Internal 13.8 kV Delta & 480Y/277 V Wye Copper Buswork + 5-Tap DETC Selector Bar!
+    add({
+      phase: 'PHASE_2B_CORE_COILS',
+      durationSec: 3.2,
+      station: 'CENTER_TX',
+      focus: 'FOCUS_CENTER_CORE',
+      plainTitle: 'Wiring Internal Delta/Wye Copper Leads & 5-Tap Selector Bar',
+      plainSub: 'Before closing the steel tank, DEX ties the 3 coils into a 13.8 kV Delta primary and 480Y/277 V Wye secondary.',
+      eeDetail: 'Dyn1 Internal Connections: 13.8 kV Δ Rail + 5-Tap DETC Contacts + 480Y/277 V Star-Point (X0) Bar',
+      onEnter: (s) => {
+        s.dexToolR = 'M16_TORQUE_WRENCH';
+        s.dexTargetBase = { pos: { x: 0.65, y: 0, z: 2.05 }, yaw: Math.PI - 0.3, mastHeightM: 2.02 };
+        s.atlasAction = 'Staging North tank wall panel from vertical stillage';
+        s.dexActionR = 'Bolting internal Dyn1 copper bus leads & 5-tap DETC bar';
+      },
+      onTick: (s, u) => {
+        const spec = COMPONENT_MAP['tx_internal_bus_detc'];
+        if (u < 0.42) {
+          const cur = lerpVec3(spec.stagedPose.pos, spec.installedPose.pos, smoothstep(u / 0.42));
+          cur.y += Math.sin(smoothstep(u / 0.42) * Math.PI) * 0.65;
+          s.physics.setComponentPose('tx_internal_bus_detc', { pos: cur, quat: Q_IDENTITY }, 'CARRIED_DEX');
+        } else {
+          s.physics.setComponentPose('tx_internal_bus_detc', spec.installedPose, 'INSTALLED');
+          s.dexTargetTcpR = { x: 0.0, y: 2.2, z: 0.32 };
+          s.dexTargetAxisR = { x: -0.25, y: -0.35, z: -0.9 };
+          s.dexStatusR = 'DRIVING';
+          if (u > 0.84) {
+            s.joints['tx_internal_delta_wye_bus'].seated = true;
+            s.joints['tx_internal_delta_wye_bus'].torqueNm = 45;
+            s.physics.setComponentStatus('tx_internal_bus_detc', 'TORQUED');
+          }
+        }
+      },
+      onExit: (s) => {
+        s.dexStatusR = 'OFF';
+        s.dexTargetTcpR = null;
+        s.physics.setComponentPose('tx_internal_bus_detc', COMPONENT_MAP['tx_internal_bus_detc'].installedPose, 'TORQUED');
+        s.joints['tx_internal_delta_wye_bus'].seated = true;
+        s.joints['tx_internal_delta_wye_bus'].torqueNm = 45;
+        s.logEvent('CORE', 'Internal Dyn1 Delta/Wye copper buswork & 5-tap DETC bar torqued (45 N·m).', 'ok');
+      },
+    });
+
+    // =========================================================================
+    // PHASE 2C: BOLTED MODULAR STEEL TANK WALL PANELS (4) & BOLTED TOP COVER PLATE
+    // =========================================================================
+    // Install North -> West -> East -> South LAST so viewer watches the gleaming copper coils right up until the front panel closes!
+    const panelSequence: {
+      id: string;
+      name: string;
+      sub: string;
+      dexPos: Vec3;
+      dexYaw: number;
+      atlasPos: Vec3;
+      atlasYaw: number;
+      hoverOff: Vec3;
+    }[] = [
+      {
+        id: 'tx_panel_north',
+        name: 'North Tank Wall Panel (1 of 4)',
+        sub: 'White-epoxy interior, ANSI 70 exterior, and pre-welded DN80 radiator valves seat onto the Viton base gasket.',
+        dexPos: { x: 0.95, y: 0, z: -2.25 },
+        dexYaw: 0,
+        atlasPos: { x: -3.55, y: 0, z: -3.25 },
+        atlasYaw: 0.45,
+        hoverOff: { x: 0, y: 1.5, z: -0.45 },
+      },
+      {
+        id: 'tx_panel_west',
+        name: 'West HV Tank Wall Panel (2 of 4)',
+        sub: 'Carries the marshalling relay cabinet, external yellow DETC tap wheel, and cantilevered surge-arrester brackets.',
+        dexPos: { x: -2.35, y: 0, z: 1.55 },
+        dexYaw: Math.PI - 0.72,
+        atlasPos: { x: -3.55, y: 0, z: -3.25 },
+        atlasYaw: 0.45,
+        hoverOff: { x: -0.55, y: 1.45, z: 0 },
+      },
+      {
+        id: 'tx_panel_east',
+        name: 'East LV Tank Wall Panel (3 of 4)',
+        sub: 'Carries the heavy 2,000 A low-voltage busway throat facing the East copper bus duct and switchboard.',
+        dexPos: { x: 2.35, y: 0, z: 1.55 },
+        dexYaw: -Math.PI + 0.72,
+        atlasPos: { x: -3.55, y: 0, z: -3.25 },
+        atlasYaw: 0.45,
+        hoverOff: { x: 0.55, y: 1.45, z: 0 },
+      },
+      {
+        id: 'tx_panel_south',
+        name: 'South Front Tank Wall Panel (4 of 4)',
+        sub: 'Closing the front steel wall seals the 3-phase copper windings inside the oil-tight modular tank enclosure.',
+        dexPos: { x: 0.95, y: 0, z: 2.25 },
+        dexYaw: Math.PI,
+        atlasPos: { x: -3.55, y: 0, z: 3.45 },
+        atlasYaw: Math.PI - 0.45,
+        hoverOff: { x: 0, y: 1.5, z: 0.45 },
+      },
+    ];
+
+    for (const pInfo of panelSequence) {
+      const spec = COMPONENT_MAP[pInfo.id];
+      const jId = `${pInfo.id}_flange`;
+      add({
+        phase: 'PHASE_2C_TANK_PANELS',
+        durationSec: 3.4,
+        station: 'CENTER_TX',
+        focus: 'FOCUS_CENTER_CORE',
+        plainTitle: `Bolting Modular Steel ${pInfo.name}`,
+        plainSub: pInfo.sub,
+        eeDetail: `Site-Assembled Tank Enclosure: ${spec.label} → Viton Gasket Flange Bolts @ 65 N·m`,
+        onEnter: (s) => {
+          s.atlasTool = 'RADIATOR_SPREADER';
+          s.atlasTargetBasePos = { ...pInfo.atlasPos };
+          s.atlasTargetBaseYaw = pInfo.atlasYaw;
+          s.dexToolR = 'M16_TORQUE_WRENCH';
+          s.dexTargetBase = { pos: { ...pInfo.dexPos }, yaw: pInfo.dexYaw, mastHeightM: 1.45 };
+          s.atlasAction = `Hoisting ${pInfo.name} (${spec.massKg} kg)`;
+          s.dexActionR = `Sealing & bolting ${pInfo.name} Viton flange (65 N·m)`;
+        },
+        onTick: (s, u) => {
+          const pStart = spec.stagedPose.pos;
+          const pHover: Vec3 = {
+            x: spec.installedPose.pos.x + pInfo.hoverOff.x,
+            y: spec.installedPose.pos.y + pInfo.hoverOff.y,
+            z: spec.installedPose.pos.z + pInfo.hoverOff.z,
+          };
+          const pEnd = spec.installedPose.pos;
+          if (u < 0.56) {
+            const k = smoothstep(u / 0.56);
+            const cur = k < 0.55 ? lerpVec3(pStart, pHover, k / 0.55) : lerpVec3(pHover, pEnd, (k - 0.55) / 0.45);
+            const curQ = slerpQuat(spec.stagedPose.quat, spec.installedPose.quat, Math.min(1, k * 1.4));
+            s.atlasHoldingId = pInfo.id;
+            s.atlasTargetTcp = { x: cur.x, y: cur.y + 1.05, z: cur.z };
+            s.physics.setComponentPose(pInfo.id, { pos: cur, quat: curQ }, 'CARRIED_ATLAS');
+          } else {
+            s.physics.setComponentPose(pInfo.id, spec.installedPose, 'INSTALLED');
+            // Lift spreader cleanly above wall top before releasing!
+            s.atlasTargetTcp = { x: pEnd.x, y: TX_ROOF_Y + 1.15, z: pEnd.z };
+            if (u > 0.66) s.atlasHoldingId = null;
+            const fj = s.joints[jId];
+            s.dexTargetTcpR = { x: fj.worldPos.x, y: fj.worldPos.y, z: fj.worldPos.z };
+            s.dexTargetAxisR = { x: -fj.worldPos.x * 0.4, y: 0, z: -fj.worldPos.z * 0.4 };
+            s.dexStatusR = 'DRIVING';
+            if (u > 0.88) {
+              fj.seated = true;
+              fj.torqueNm = 65;
+              s.physics.setComponentStatus(pInfo.id, 'TORQUED');
+            }
+          }
+        },
+        onExit: (s) => {
+          s.atlasHoldingId = null;
+          s.dexStatusR = 'OFF';
+          s.dexTargetTcpR = null;
+          s.physics.setComponentPose(pInfo.id, spec.installedPose, 'TORQUED');
+          s.joints[jId].seated = true;
+          s.joints[jId].torqueNm = 65;
+        },
+      });
+    }
+
+    // 2C-5: Lower & Bolt the Top Tank Cover Plate (with 3 HV Turrets & Twin Conservator A-Frames!)
+    add({
+      phase: 'PHASE_2C_TANK_PANELS',
+      durationSec: 4.0,
+      station: 'CENTER_TX',
+      focus: 'FOCUS_CENTER_PAD',
+      plainTitle: 'Sealing the Tank: Bolted Top Cover, HV Turrets & A-Frames',
+      plainSub: 'ATLAS rotates the 260 kg steel lid horizontal and seats it atop all four walls while DEX seals the perimeter.',
+      eeDetail: 'Bolted Tank Top Cover Plate (36× M16 @ 65 N·m) + 3 Raised HV Turrets + Twin Conservator A-Frames',
+      onEnter: (s) => {
+        s.atlasTool = 'RADIATOR_SPREADER';
+        s.atlasTargetBasePos = { x: -3.55, y: 0, z: -3.25 };
+        s.atlasTargetBaseYaw = 0.45;
+        s.dexToolR = 'M16_TORQUE_WRENCH';
+        s.dexTargetBase = { pos: { x: 1.05, y: 0, z: 2.15 }, yaw: Math.PI - 0.3, mastHeightM: 2.18 };
+        s.atlasAction = 'Hoisting & rotating 260 kg bolted tank top cover horizontal';
+        s.dexActionR = 'Star-torquing 36× M16 Viton cover flange bolts (65 N·m)';
+      },
+      onTick: (s, u) => {
+        const spec = COMPONENT_MAP['tx_top_cover'];
+        const pStart = spec.stagedPose.pos;
+        const pHover: Vec3 = { x: 0.0, y: TX_ROOF_Y + 1.25, z: 0.0 };
+        const pEnd = spec.installedPose.pos;
+        if (u < 0.56) {
+          const k = smoothstep(u / 0.56);
+          const cur = k < 0.58 ? lerpVec3(pStart, pHover, k / 0.58) : lerpVec3(pHover, pEnd, (k - 0.58) / 0.42);
+          const curQ = slerpQuat(spec.stagedPose.quat, spec.installedPose.quat, Math.min(1, k * 1.35));
+          s.atlasHoldingId = 'tx_top_cover';
+          s.atlasTargetTcp = { x: cur.x, y: cur.y + 0.65, z: cur.z };
+          s.physics.setComponentPose('tx_top_cover', { pos: cur, quat: curQ }, 'CARRIED_ATLAS');
+        } else {
+          s.physics.setComponentPose('tx_top_cover', spec.installedPose, 'INSTALLED');
+          s.atlasTargetTcp = { x: pEnd.x, y: TX_ROOF_Y + 1.65, z: pEnd.z };
+          if (u > 0.66) s.atlasHoldingId = null;
+          s.dexTargetTcpR = { x: 0.0, y: TX_ROOF_Y + 0.1, z: 0.78 };
+          s.dexTargetAxisR = { x: -0.3, y: -0.65, z: -0.7 };
+          s.dexStatusR = 'DRIVING';
+          if (u > 0.88) {
+            s.joints['tx_top_cover_flange'].seated = true;
+            s.joints['tx_top_cover_flange'].torqueNm = 65;
+            s.physics.setComponentStatus('tx_top_cover', 'TORQUED');
+          }
+        }
+      },
+      onExit: (s) => {
+        s.atlasHoldingId = null;
+        s.dexStatusR = 'OFF';
+        s.dexTargetTcpR = null;
+        s.physics.setComponentPose('tx_top_cover', COMPONENT_MAP['tx_top_cover'].installedPose, 'TORQUED');
+        s.joints['tx_top_cover_flange'].seated = true;
+        s.joints['tx_top_cover_flange'].torqueNm = 65;
+        s.logEvent('TANK', 'Modular transformer tank enclosure sealed (4 walls + bolted top cover @ 65 N·m)!', 'ok');
+      },
+    });
+
     // =========================================================================
     // PHASE 3: 4× FINNED OIL RADIATORS, CONSERVATOR, 5° BUCHHOLZ & BREATHER
     // =========================================================================
@@ -680,15 +1149,15 @@ export class SubstationAssemblySimulation {
       const signZ = isNorth ? -1 : 1;
       add({
         phase: 'PHASE_3_RADIATORS_CONSERVATOR',
-        durationSec: 4.4,
+        durationSec: 4.0,
         station: 'CENTER_TX',
         focus: 'FOCUS_CENTER_PAD',
-        plainTitle: `Mounting Oil Cooling Radiator ${rIdx + 1} of 4 (140 kg)`,
-        plainSub: 'ATLAS hoists the finned cooler onto the tank flanges while DEX seals gaskets & star-torques M16 bolts.',
+        plainTitle: `Mounting External Oil Radiator ${rIdx + 1} of 4 (140 kg)`,
+        plainSub: 'ATLAS hoists the finned cooler onto the wall panel flanges while DEX seals gaskets & star-torques M16 bolts.',
         eeDetail: `IEEE C57.93 Dress-Out: ${spec.label} → 16× M16 Class 8.8 @ 65 N·m (DN80 butterfly valves)`,
         onEnter: (s) => {
           s.atlasTool = 'RADIATOR_SPREADER';
-          s.atlasTargetBasePos = isNorth ? { x: -3.25, y: 0, z: -3.45 } : { x: -3.35, y: 0, z: 3.55 };
+          s.atlasTargetBasePos = isNorth ? { x: -3.55, y: 0, z: -3.25 } : { x: -3.45, y: 0, z: 3.55 };
           s.atlasTargetBaseYaw = isNorth ? 0.35 : Math.PI - 0.35;
           s.dexToolR = 'M16_TORQUE_WRENCH';
           s.dexTargetBase = {
@@ -706,13 +1175,14 @@ export class SubstationAssemblySimulation {
           if (u < 0.52) {
             const k = smoothstep(u / 0.52);
             const cur = k < 0.5 ? lerpVec3(pStart, pMid, k * 2) : lerpVec3(pMid, pEnd, (k - 0.5) * 2);
+            const curQ = slerpQuat(spec.stagedPose.quat, spec.installedPose.quat, k);
             s.atlasHoldingId = radId;
             s.atlasTargetTcp = { x: cur.x, y: cur.y + 0.85, z: cur.z };
-            s.physics.setComponentPose(radId, { pos: cur, quat: spec.installedPose.quat }, 'CARRIED_ATLAS');
+            s.physics.setComponentPose(radId, { pos: cur, quat: curQ }, 'CARRIED_ATLAS');
             s.dexStatusR = 'OFF';
           } else {
             s.physics.setComponentPose(radId, spec.installedPose, 'INSTALLED');
-            s.atlasTargetTcp = { x: pEnd.x, y: pEnd.y + 0.85, z: pEnd.z };
+            s.atlasTargetTcp = { x: pEnd.x, y: pEnd.y + 0.92, z: pEnd.z };
             s.dexActiveCompId = radId;
             const flangeTop = s.joints[`${radId}_flange_top`];
             const flangeBot = s.joints[`${radId}_flange_bot`];
@@ -754,7 +1224,7 @@ export class SubstationAssemblySimulation {
     // 3B: Conservator Tank, 5° Buchholz Gas Relay & Silica-Gel Breather
     add({
       phase: 'PHASE_3_RADIATORS_CONSERVATOR',
-      durationSec: 5.5,
+      durationSec: 5.2,
       station: 'CENTER_TX',
       focus: 'FOCUS_CENTER_CLOSE',
       plainTitle: 'Installing Conservator Tank & 5° Buchholz Gas Relay',
@@ -762,7 +1232,7 @@ export class SubstationAssemblySimulation {
       eeDetail: 'IEEE C57.93: 115 kg Conservator + 5° Upward Buchholz Relay (arrow → conservator) + Silica Breather',
       onEnter: (s) => {
         s.atlasTool = 'RADIATOR_SPREADER';
-        s.atlasTargetBasePos = { x: -3.25, y: 0, z: -3.45 };
+        s.atlasTargetBasePos = { x: -3.55, y: 0, z: -3.25 };
         s.atlasTargetBaseYaw = 0.45;
         s.dexTargetBase = { pos: { x: 2.15, y: 0, z: -2.05 }, yaw: -0.75, mastHeightM: 2.35 };
         s.dexToolR = 'M16_TORQUE_WRENCH';
@@ -777,9 +1247,10 @@ export class SubstationAssemblySimulation {
           const k = smoothstep(u / 0.48);
           const cur = lerpVec3(cons.stagedPose.pos, cons.installedPose.pos, k);
           cur.y += Math.sin(k * Math.PI) * 1.1;
+          const curQ = slerpQuat(cons.stagedPose.quat, cons.installedPose.quat, k);
           s.atlasHoldingId = 'conservator_tank';
           s.atlasTargetTcp = { x: cur.x, y: cur.y + 0.42, z: cur.z };
-          s.physics.setComponentPose('conservator_tank', { pos: cur, quat: cons.installedPose.quat }, 'CARRIED_ATLAS');
+          s.physics.setComponentPose('conservator_tank', { pos: cur, quat: curQ }, 'CARRIED_ATLAS');
         } else {
           s.atlasHoldingId = null;
           s.physics.setComponentPose('conservator_tank', cons.installedPose, 'TORQUED');
@@ -826,7 +1297,7 @@ export class SubstationAssemblySimulation {
         eeDetail: `IEEE C57.93: ${spec.label} · Zero-Cantilever Hoist (≤ 2.0°) + Hollow-Stem Draw-Lead + 6× M12 @ 35 N·m`,
         onEnter: (s) => {
           s.atlasTool = 'BUSHING_VERTICAL_SLING';
-          s.atlasTargetBasePos = { x: -3.25, y: 0, z: -3.45 };
+          s.atlasTargetBasePos = { x: -3.55, y: 0, z: -3.25 };
           s.atlasTargetBaseYaw = 0.5;
           s.dexTargetBase = { pos: { x: -1.75, y: 0, z: spec.installedPose.pos.z + 1.45 }, yaw: 2.35, mastHeightM: 2.4 };
           s.dexToolL = 'PARALLEL_GRIPPER';
@@ -976,7 +1447,7 @@ export class SubstationAssemblySimulation {
       eeDetail: 'RUS 1724E-300 / NESC Rule 232: 4.50 m gantry height, 750 mm Ph-Ph, 420 mm Ph-G clearances',
       onEnter: (s) => {
         s.atlasTool = 'GANTRY_CLAMP';
-        s.atlasTargetBasePos = { x: -3.2, y: 0, z: -3.5 };
+        s.atlasTargetBasePos = { x: -3.55, y: 0, z: -3.25 };
         s.atlasTargetBaseYaw = 0.25;
         s.atlasAction = 'Erecting 4.5 m galvanized H-frame gantry & 15 kV GOAB';
       },
@@ -1820,7 +2291,7 @@ export class SubstationAssemblySimulation {
       this.atlasState.capsules,
       dexCaps,
       this.voltState.capsules,
-      this.physics.getPorcelainObbs(),
+      [...this.physics.getPorcelainObbs(), ...this.physics.getInstalledStructureObbs()],
       {
         dexActiveComponentId: this.dexActiveCompId,
         atlasActiveComponentId: this.atlasHoldingId,
@@ -1878,7 +2349,7 @@ export class SubstationAssemblySimulation {
     }
   }
 
-  public stepUntilComplete(maxSimSec = 240): SubstationSnapshot {
+  public stepUntilComplete(maxSimSec = 260): SubstationSnapshot {
     const maxTicks = Math.ceil(maxSimSec / SUBSTATION_FIXED_DT);
     for (let i = 0; i < maxTicks; i++) {
       this.stepFixed();
@@ -1898,6 +2369,21 @@ export class SubstationAssemblySimulation {
     }
 
     const cadweldsDone = Object.values(this.joints).filter((j) => j.id.startsWith('cadweld_') && j.seated).length;
+    const coreModulesMounted = [
+      'tx_core_bottom_yoke',
+      'tx_phase_a_coil',
+      'tx_phase_b_coil',
+      'tx_phase_c_coil',
+      'tx_core_top_yoke',
+      'tx_internal_bus_detc',
+    ].filter((id) => comps[id]?.status === 'TORQUED').length;
+    const tankPanelsMounted = [
+      'tx_panel_north',
+      'tx_panel_west',
+      'tx_panel_east',
+      'tx_panel_south',
+      'tx_top_cover',
+    ].filter((id) => comps[id]?.status === 'TORQUED').length;
     const radiatorsMounted = ['rad_nw', 'rad_ne', 'rad_sw', 'rad_se'].filter((id) => comps[id].status === 'TORQUED').length;
     const hvBushingsMounted = ['hv_bushing_h1', 'hv_bushing_h2', 'hv_bushing_h3'].filter((id) => comps[id].status === 'TORQUED').length;
     const lvBushingsMounted = ['lv_bushing_x1', 'lv_bushing_x2', 'lv_bushing_x3', 'lv_bushing_x0'].filter((id) => comps[id].status === 'TORQUED').length;
@@ -1907,6 +2393,8 @@ export class SubstationAssemblySimulation {
     const metrics: SubstationMetrics = {
       cadweldsDone,
       cadweldsTotal: 6,
+      coreModulesMounted,
+      tankPanelsMounted,
       radiatorsMounted,
       hvBushingsMounted,
       lvBushingsMounted,

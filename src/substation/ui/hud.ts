@@ -339,6 +339,15 @@ export class SubstationHud {
     } else if (sw.ppgGroundClampAttached) {
       this.badgeCenter.textContent = 'ESWC · PPG GROUNDED';
       this.badgeCenter.className = 'station-badge live';
+    } else if (snap.metrics.coreModulesMounted === 0 && snap.components['tx_base_skid']?.status === 'STAGED') {
+      this.badgeCenter.textContent = 'BARE CONCRETE SLAB';
+      this.badgeCenter.className = 'station-badge';
+    } else if (snap.metrics.coreModulesMounted < 6) {
+      this.badgeCenter.textContent = `CORE & COILS ${snap.metrics.coreModulesMounted}/6`;
+      this.badgeCenter.className = 'station-badge amber';
+    } else if (snap.metrics.tankPanelsMounted < 5) {
+      this.badgeCenter.textContent = `TANK PANELS ${snap.metrics.tankPanelsMounted}/5`;
+      this.badgeCenter.className = 'station-badge amber';
     } else {
       this.badgeCenter.textContent = `DRESS ${snap.metrics.radiatorsMounted}/4 RAD · ${snap.metrics.hvBushingsMounted}/3 HV`;
       this.badgeCenter.className = 'station-badge amber';

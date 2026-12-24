@@ -12,6 +12,7 @@ export type CameraFocusId =
   | 'FOCUS_YARD_WIDE'
   | 'FOCUS_WEST_GEN'
   | 'FOCUS_CENTER_PAD'
+  | 'FOCUS_CENTER_CORE'
   | 'FOCUS_CENTER_CLOSE'
   | 'FOCUS_CENTER_NETA'
   | 'FOCUS_EAST_FACILITY'
@@ -21,6 +22,8 @@ export type CameraFocusId =
 export type PhaseId =
   | 'PHASE_1_LOTO_PPG'
   | 'PHASE_2_GROUND_GRID'
+  | 'PHASE_2B_CORE_COILS'
+  | 'PHASE_2C_TANK_PANELS'
   | 'PHASE_3_RADIATORS_CONSERVATOR'
   | 'PHASE_4_BUSHINGS_ARRESTERS'
   | 'PHASE_5_GANTRY_WIRING_BUSWAY'
@@ -49,6 +52,12 @@ export type VoltLotoToolId = 'LOTO_HAND' | 'NETA_PROBE_CLAMP';
 export type ComponentRole =
   | 'GROUND_ROD'
   | 'GROUND_LOOP'
+  | 'TX_BASE_SKID'
+  | 'TX_CORE_YOKE'
+  | 'TX_CORE_COIL'
+  | 'TX_INTERNAL_BUS'
+  | 'TX_TANK_PANEL'
+  | 'TX_TOP_COVER'
   | 'RADIATOR_BANK'
   | 'CONSERVATOR_BRACKET'
   | 'CONSERVATOR_TANK'
@@ -106,7 +115,7 @@ export interface Capsule3D {
 
 export interface Obb3D {
   id: string;
-  owner: 'WORLD' | 'EQUIPMENT' | 'PORCELAIN';
+  owner: 'WORLD' | 'EQUIPMENT' | 'PORCELAIN' | 'TANK_PART';
   center: Vec3;
   halfExtents: Vec3;
   quat: Quat;
@@ -138,7 +147,7 @@ export interface BoltedJointSpec {
   id: string;
   componentId: string;
   label: string;
-  kind: 'CADWELD' | 'M16_FLANGE' | 'BUSHING_M12' | 'ACSR_CRIMP' | 'BELLEVILLE_BUS';
+  kind: 'CADWELD' | 'CORE_CLAMP' | 'TANK_FLANGE' | 'M16_FLANGE' | 'BUSHING_M12' | 'ACSR_CRIMP' | 'BELLEVILLE_BUS';
   worldPos: Vec3;
   driveAxis: Vec3;
   targetTorqueNm: number;
@@ -344,6 +353,8 @@ export interface DroppedHardwareSnapshot {
 export interface SubstationMetrics {
   cadweldsDone: number;
   cadweldsTotal: number;
+  coreModulesMounted: number;
+  tankPanelsMounted: number;
   radiatorsMounted: number;
   hvBushingsMounted: number;
   lvBushingsMounted: number;

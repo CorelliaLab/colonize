@@ -33,6 +33,10 @@ export class SubstationMaterials {
   public readonly concrete: THREE.MeshStandardMaterial;
   public readonly concreteDark: THREE.MeshStandardMaterial;
   public readonly ansi70Gray: THREE.MeshStandardMaterial;
+  public readonly interiorWhiteEpoxy: THREE.MeshStandardMaterial;
+  public readonly vitonGasket: THREE.MeshStandardMaterial;
+  public readonly siliconSteelLaminated: THREE.MeshStandardMaterial;
+  public readonly kraftPressboard: THREE.MeshStandardMaterial;
   public readonly galvanizedSteel: THREE.MeshStandardMaterial;
   public readonly darkSteel: THREE.MeshStandardMaterial;
   public readonly copper: THREE.MeshStandardMaterial;
@@ -157,6 +161,24 @@ export class SubstationMaterials {
 
     // 4. Core Substation Equipment Materials
     this.ansi70Gray = new THREE.MeshStandardMaterial({ color: '#6b7785', roughness: 0.46, metalness: 0.34 });
+    this.interiorWhiteEpoxy = new THREE.MeshStandardMaterial({ color: '#dce2e8', roughness: 0.42, metalness: 0.14 });
+    this.vitonGasket = new THREE.MeshStandardMaterial({ color: '#181c22', roughness: 0.85, metalness: 0.05 });
+    const lamTex = makeCanvasTexture(
+      256,
+      256,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#4c5766';
+        ctx.fillRect(0, 0, w, h);
+        for (let y = 0; y < h; y += 4) {
+          ctx.fillStyle = y % 8 === 0 ? '#647285' : '#3d4754';
+          ctx.fillRect(0, y, w, 2);
+        }
+      },
+      2,
+      3,
+    );
+    this.siliconSteelLaminated = new THREE.MeshStandardMaterial({ map: lamTex, roughness: 0.34, metalness: 0.78 });
+    this.kraftPressboard = new THREE.MeshStandardMaterial({ color: '#d4ba90', roughness: 0.74, metalness: 0.02 });
     this.darkSteel = new THREE.MeshStandardMaterial({ color: '#27303d', roughness: 0.48, metalness: 0.65 });
     this.copper = new THREE.MeshStandardMaterial({ color: '#c86c36', roughness: 0.28, metalness: 0.88 });
     this.tinCopper = new THREE.MeshStandardMaterial({ color: '#d4844c', roughness: 0.24, metalness: 0.9 });

@@ -1,8 +1,10 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {
   COMPONENT_MAP,
+  KITTING_D,
   KITTING_DECK_Y,
   KITTING_SKID_CENTER,
+  KITTING_W,
   PAD_D,
   PAD_FLOOR_Y,
   PAD_PEDESTAL_D,
@@ -43,7 +45,7 @@ interface DroppedBody {
 /**
  * 60 Hz Rapier3D Rigid-Body Physics World for Series IV Substation Construction.
  * - Real -9.81 m/s² gravity & contact physics for concrete containment pad, crushed stone yard,
- *   kitting skid, dropped M16/Belleville steel hardware, and brittle porcelain tilt monitoring.
+ *   modular laydown deck, dropped M16/Belleville steel hardware, and brittle porcelain tilt monitoring.
  */
 export class SubstationPhysicsWorld {
   private world: RAPIER.World;
@@ -79,16 +81,16 @@ export class SubstationPhysicsWorld {
       ped,
     );
 
-    // North kitting skid deck
+    // North modular laydown & kitting deck
     const skid = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed().setTranslation(KITTING_SKID_CENTER.x, KITTING_DECK_Y / 2, KITTING_SKID_CENTER.z),
     );
     this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(2.8, KITTING_DECK_Y / 2, 0.9).setFriction(0.62),
+      RAPIER.ColliderDesc.cuboid(KITTING_W / 2, KITTING_DECK_Y / 2, KITTING_D / 2).setFriction(0.62),
       skid,
     );
 
-    // Initialize all components neatly staged on the North kitting skid
+    // Initialize all components neatly staged on the North laydown deck
     for (const c of SUBSTATION_COMPONENTS) {
       this.components.set(c.id, {
         id: c.id,
@@ -188,6 +190,34 @@ export class SubstationPhysicsWorld {
         out.push({
           id,
           owner: 'PORCELAIN',
+          center: { ...rt.pose.pos },
+          halfExtents: { x: spec.size.x * 0.5, y: spec.size.y * 0.5, z: spec.size.z * 0.5 },
+          quat: { ...rt.pose.quat },
+        });
+      }
+    }
+    return out;
+  }
+
+  /** Export dynamic OBBs of all installed site-assembled transformer modules (base skid, core, coils, tank panels & cover) */
+  public getInstalledStructureObbs(): Obb3D[] {
+    const out: Obb3D[] = [];
+    for (const [id, rt] of this.components) {
+      const spec = COMPONENT_MAP[id];
+      if (
+        spec.role !== 'TX_BASE_SKID' &&
+        spec.role !== 'TX_CORE_YOKE' &&
+        spec.role !== 'TX_CORE_COIL' &&
+        spec.role !== 'TX_INTERNAL_BUS' &&
+        spec.role !== 'TX_TANK_PANEL' &&
+        spec.role !== 'TX_TOP_COVER'
+      ) {
+        continue;
+      }
+      if (rt.status === 'INSTALLED' || rt.status === 'TORQUED') {
+        out.push({
+          id,
+          owner: 'TANK_PART',
           center: { ...rt.pose.pos },
           halfExtents: { x: spec.size.x * 0.5, y: spec.size.y * 0.5, z: spec.size.z * 0.5 },
           quat: { ...rt.pose.quat },
