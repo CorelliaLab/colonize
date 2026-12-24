@@ -365,6 +365,11 @@ export interface SubstationMetrics {
   collisionViolations: number;
   electricalBoundaryViolations: number;
   ppgOrderViolations: number;
+  /** Real-time closed-loop robotics audit metrics (all must stay strictly compliant!) */
+  ikFallbacks: number;
+  maxGraspErrorMm: number;
+  maxContactErrorMm: number;
+  teleportViolations: number;
   missionComplete: boolean;
   missionHaltedReason: string | null;
 }

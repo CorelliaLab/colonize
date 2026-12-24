@@ -35,15 +35,36 @@ export class SubstationRobotsVisual {
   private atlasBoom = new THREE.Mesh();
   private atlasStick = new THREE.Mesh();
   private atlasHook = new THREE.Mesh();
-  private atlasSpreader = new THREE.Mesh();
+  private atlasSpreader = new THREE.Group();
+  private atlasJawL!: THREE.Mesh;
+  private atlasJawR!: THREE.Mesh;
+  private atlasClampLedMat!: THREE.MeshStandardMaterial;
 
   // DEX-MECH meshes
   private dexBase = new THREE.Group();
   private dexMast = new THREE.Mesh();
   private dexTorso = new THREE.Group();
   private dexHead = new THREE.Mesh();
-  private dexArmL: { upper: THREE.Mesh; fore: THREE.Mesh; tool: THREE.Mesh; elbow: THREE.Mesh; wrist: THREE.Mesh };
-  private dexArmR: { upper: THREE.Mesh; fore: THREE.Mesh; tool: THREE.Mesh; elbow: THREE.Mesh; wrist: THREE.Mesh };
+  private dexArmL: {
+    upper: THREE.Mesh;
+    fore: THREE.Mesh;
+    tool: THREE.Mesh;
+    elbow: THREE.Mesh;
+    wrist: THREE.Mesh;
+    tipGroup: THREE.Group;
+    jawA: THREE.Mesh;
+    jawB: THREE.Mesh;
+  };
+  private dexArmR: {
+    upper: THREE.Mesh;
+    fore: THREE.Mesh;
+    tool: THREE.Mesh;
+    elbow: THREE.Mesh;
+    wrist: THREE.Mesh;
+    tipGroup: THREE.Group;
+    spindleTip: THREE.Mesh;
+    spindleGlowMat: THREE.MeshStandardMaterial;
+  };
   private cadweldLight: THREE.PointLight;
   private cadweldHalo: THREE.Mesh;
 
@@ -51,11 +72,11 @@ export class SubstationRobotsVisual {
   private voltBase = new THREE.Group();
   private voltStickLower = new THREE.Mesh();
   private voltStickUpper = new THREE.Mesh();
-  private voltStickHead = new THREE.Mesh();
+  private voltStickHead = new THREE.Group();
   private voltLdlGlow: THREE.PointLight;
   private voltArmUpper = new THREE.Mesh();
   private voltArmFore = new THREE.Mesh();
-  private voltArmGrip = new THREE.Mesh();
+  private voltArmGrip = new THREE.Group();
   private voltFlirCone: THREE.Mesh;
   private voltNetaLines: THREE.Line[] = [];
 
@@ -112,8 +133,22 @@ export class SubstationRobotsVisual {
     this.atlasHook = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 10), mats.darkSteel);
     this.root.add(this.atlasHook);
 
-    this.atlasSpreader = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.1, 0.22), mats.safetyYellow);
-    this.atlasSpreader.castShadow = true;
+    // Articulated ATLAS-SUB Heavy Spreader Beam + Twin Hydraulic Grapple Jaws + Clamp Status LED (centered at FK TCP!)
+    const spBeam = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.09, 0.22), mats.safetyYellow);
+    spBeam.position.y = 0.06;
+    spBeam.castShadow = true;
+    this.atlasJawL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.18), mats.darkSteel);
+    this.atlasJawL.position.set(-0.28, -0.05, 0);
+    this.atlasJawR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.18), mats.darkSteel);
+    this.atlasJawR.position.set(0.28, -0.05, 0);
+    this.atlasClampLedMat = new THREE.MeshStandardMaterial({
+      color: '#64748b',
+      emissive: '#64748b',
+      emissiveIntensity: 0.4,
+    });
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.045, 0.24), this.atlasClampLedMat);
+    led.position.y = 0.06;
+    this.atlasSpreader.add(spBeam, this.atlasJawL, this.atlasJawR, led);
     this.root.add(this.atlasSpreader);
 
     // =========================================================================
@@ -161,19 +196,51 @@ export class SubstationRobotsVisual {
     this.dexHead.add(visor);
     this.root.add(this.dexHead);
 
-    const makeDexArm = () => {
+    // Left arm: articulated 2-finger parallel gripper right at FK TCP!
+    {
       const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.054, 1, 12), mats.dexCobalt);
       const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.046, 1, 12), mats.voltShellWhite);
-      const tool = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.038, 1, 10), mats.safetyYellow);
+      const tool = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.036, 1, 10), mats.darkSteel);
       const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), mats.darkSteel);
       const wrist = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), mats.darkSteel);
+      const tipGroup = new THREE.Group();
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.045, 0.03), mats.darkSteel);
+      palm.position.z = -0.05;
+      const jawA = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.04, 0.095), mats.safetyYellow);
+      jawA.position.set(-0.048, 0, -0.01);
+      const jawB = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.04, 0.095), mats.safetyYellow);
+      jawB.position.set(0.048, 0, -0.01);
+      tipGroup.add(palm, jawA, jawB);
       upper.castShadow = true;
       fore.castShadow = true;
-      this.root.add(upper, fore, tool, elbow, wrist);
-      return { upper, fore, tool, elbow, wrist };
-    };
-    this.dexArmL = makeDexArm();
-    this.dexArmR = makeDexArm();
+      this.root.add(upper, fore, tool, elbow, wrist, tipGroup);
+      this.dexArmL = { upper, fore, tool, elbow, wrist, tipGroup, jawA, jawB };
+    }
+
+    // Right arm: precision torque wrench / Cadweld igniter / 12-ton crimper head right at FK TCP!
+    {
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.054, 1, 12), mats.dexCobalt);
+      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.046, 1, 12), mats.voltShellWhite);
+      const tool = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 1, 10), mats.safetyYellow);
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), mats.darkSteel);
+      const wrist = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), mats.darkSteel);
+      const tipGroup = new THREE.Group();
+      const spindleGlowMat = new THREE.MeshStandardMaterial({
+        color: '#cbd5e1',
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.0,
+        metalness: 0.8,
+        roughness: 0.25,
+      });
+      const spindleTip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.075, 6), spindleGlowMat);
+      spindleTip.rotation.x = Math.PI / 2;
+      spindleTip.position.z = -0.02;
+      tipGroup.add(spindleTip);
+      upper.castShadow = true;
+      fore.castShadow = true;
+      this.root.add(upper, fore, tool, elbow, wrist, tipGroup);
+      this.dexArmR = { upper, fore, tool, elbow, wrist, tipGroup, spindleTip, spindleGlowMat };
+    }
 
     // Exothermic Cadweld aluminothermic flash point light & halo!
     this.cadweldLight = new THREE.PointLight('#ff9e3d', 0, 7.5, 1.8);
@@ -230,10 +297,13 @@ export class SubstationRobotsVisual {
     }
     this.root.add(this.voltBase);
 
-    // ASTM F711 Dielectric-Orange Telescoping Fiberglass Hot-Stick Boom!
+    // ASTM F711 Dielectric-Orange Telescoping Fiberglass Hot-Stick Boom + Brass Universal Head!
     this.voltStickLower = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.05, 1, 12), mats.safetyOrangeFrp);
     this.voltStickUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.034, 1, 12), mats.safetyOrangeFrp);
-    this.voltStickHead = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.11), mats.safetyYellow);
+    const stickBody = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.14, 10), mats.brass);
+    const stickHook = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.014, 8, 14, Math.PI * 1.35), mats.safetyYellow);
+    stickHook.position.y = 0.05;
+    this.voltStickHead.add(stickBody, stickHook);
     this.voltStickLower.castShadow = true;
     this.voltStickUpper.castShadow = true;
     this.root.add(this.voltStickLower, this.voltStickUpper, this.voltStickHead);
@@ -241,10 +311,15 @@ export class SubstationRobotsVisual {
     this.voltLdlGlow = new THREE.PointLight('#22c55e', 0, 4.0);
     this.root.add(this.voltLdlGlow);
 
-    // 6-DOF FRP-Jacketed LOTO / Breaker Arm
+    // 6-DOF FRP-Jacketed LOTO / Breaker Arm + Insulated 2-Finger Gripper!
     this.voltArmUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.046, 1, 10), mats.voltAmber);
     this.voltArmFore = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.04, 1, 10), mats.voltShellWhite);
-    this.voltArmGrip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.14), mats.lotoRed);
+    const vPalm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.08), mats.lotoRed);
+    const vFingL = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.04, 0.08), mats.safetyYellow);
+    vFingL.position.set(-0.04, 0, 0.06);
+    const vFingR = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.04, 0.08), mats.safetyYellow);
+    vFingR.position.set(0.04, 0, 0.06);
+    this.voltArmGrip.add(vPalm, vFingL, vFingR);
     this.root.add(this.voltArmUpper, this.voltArmFore, this.voltArmGrip);
 
     // Translucent FLIR scan beam cone
@@ -274,12 +349,17 @@ export class SubstationRobotsVisual {
     }
   }
 
-  private syncDexArm(vis: { upper: THREE.Mesh; fore: THREE.Mesh; tool: THREE.Mesh; elbow: THREE.Mesh; wrist: THREE.Mesh }, arm: DexArmSnapshot): void {
+  private syncDexArmBase(
+    vis: { upper: THREE.Mesh; fore: THREE.Mesh; tool: THREE.Mesh; elbow: THREE.Mesh; wrist: THREE.Mesh; tipGroup: THREE.Group },
+    arm: DexArmSnapshot,
+  ): void {
     orientSegmentMesh(vis.upper, arm.shoulderPos, arm.elbowPos);
     orientSegmentMesh(vis.fore, arm.elbowPos, arm.wristPos);
     orientSegmentMesh(vis.tool, arm.flangePose.pos, arm.tcpPose.pos);
     vis.elbow.position.set(arm.elbowPos.x, arm.elbowPos.y, arm.elbowPos.z);
     vis.wrist.position.set(arm.wristPos.x, arm.wristPos.y, arm.wristPos.z);
+    vis.tipGroup.position.set(arm.tcpPose.pos.x, arm.tcpPose.pos.y, arm.tcpPose.pos.z);
+    vis.tipGroup.quaternion.set(arm.flangePose.quat.x, arm.flangePose.quat.y, arm.flangePose.quat.z, arm.flangePose.quat.w);
   }
 
   public update(atlas: AtlasSubSnapshot, dex: DexMechSnapshot, volt: VoltTechSnapshot, animTime: number): void {
@@ -297,6 +377,12 @@ export class SubstationRobotsVisual {
     orientSegmentMesh(this.atlasHook, atlas.wristPos, atlas.tcpPose.pos);
     this.atlasSpreader.position.set(atlas.tcpPose.pos.x, atlas.tcpPose.pos.y, atlas.tcpPose.pos.z);
     this.atlasSpreader.quaternion.set(atlas.tcpPose.quat.x, atlas.tcpPose.quat.y, atlas.tcpPose.quat.z, atlas.tcpPose.quat.w);
+    const atlasClamped = atlas.holdingComponentId !== null;
+    this.atlasJawL.position.x = atlasClamped ? -0.17 : -0.32;
+    this.atlasJawR.position.x = atlasClamped ? 0.17 : 0.32;
+    this.atlasClampLedMat.color.set(atlasClamped ? '#22c55e' : '#64748b');
+    this.atlasClampLedMat.emissive.set(atlasClamped ? '#22c55e' : '#64748b');
+    this.atlasClampLedMat.emissiveIntensity = atlasClamped ? 1.0 : 0.25;
 
     // 2. DEX-MECH
     this.dexBase.position.set(dex.basePos.x, dex.basePos.y, dex.basePos.z);
@@ -310,8 +396,24 @@ export class SubstationRobotsVisual {
     this.dexTorso.rotation.y = dex.baseYaw;
     this.dexHead.position.set(dex.headPos.x, dex.headPos.y, dex.headPos.z);
     this.dexHead.rotation.y = dex.baseYaw;
-    this.syncDexArm(this.dexArmL, dex.arms.LEFT);
-    this.syncDexArm(this.dexArmR, dex.arms.RIGHT);
+
+    this.syncDexArmBase(this.dexArmL, dex.arms.LEFT);
+    const leftClamped = dex.arms.LEFT.holdingComponentId !== null;
+    this.dexArmL.jawA.position.x = leftClamped ? -0.028 : -0.055;
+    this.dexArmL.jawB.position.x = leftClamped ? 0.028 : 0.055;
+
+    this.syncDexArmBase(this.dexArmR, dex.arms.RIGHT);
+    const rStatus = dex.arms.RIGHT.driverStatus;
+    if (rStatus === 'DRIVING') {
+      this.dexArmR.spindleTip.rotation.y = animTime * 22;
+      this.dexArmR.spindleGlowMat.emissive.set('#38bdf8');
+      this.dexArmR.spindleGlowMat.emissiveIntensity = 0.85;
+    } else if (rStatus === 'CRIMPING' || rStatus === 'WELDING') {
+      this.dexArmR.spindleGlowMat.emissive.set('#f97316');
+      this.dexArmR.spindleGlowMat.emissiveIntensity = 1.1;
+    } else {
+      this.dexArmR.spindleGlowMat.emissiveIntensity = 0.0;
+    }
 
     if (dex.cadweldFlashActive) {
       const flicker = 0.75 + 0.25 * Math.sin(animTime * 42);
@@ -347,6 +449,7 @@ export class SubstationRobotsVisual {
     orientSegmentMesh(this.voltArmUpper, volt.armShoulderPos, volt.armElbowPos);
     orientSegmentMesh(this.voltArmFore, volt.armElbowPos, volt.armTipPos);
     this.voltArmGrip.position.set(volt.armTipPos.x, volt.armTipPos.y, volt.armTipPos.z);
+    this.voltArmGrip.rotation.y = volt.baseYaw + volt.armQ[0];
 
     if (volt.flirScanning) {
       const origin = new THREE.Vector3(volt.basePos.x, volt.basePos.y + 1.35, volt.basePos.z);

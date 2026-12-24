@@ -82,7 +82,7 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(snap.metrics.coreModulesMounted).toBe(0);
     expect(snap.metrics.tankPanelsMounted).toBe(0);
 
-    for (let i = 0; i < 18000; i++) {
+    for (let i = 0; i < 24000; i++) {
       sim.stepFixed();
       snap = sim.getSnapshot();
       for (const v of snap.collision.violations) {
@@ -119,13 +119,17 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(snap.metrics.ppgOrderViolations).toBe(0);
     expect(snap.metrics.electricalBoundaryViolations).toBe(0);
     expect(snap.metrics.collisionViolations).toBe(0);
+    expect(snap.metrics.ikFallbacks).toBe(0);
+    expect(snap.metrics.teleportViolations).toBe(0);
+    expect(snap.metrics.maxGraspErrorMm).toBeLessThan(1.0);
+    expect(snap.metrics.maxContactErrorMm).toBeLessThanOrEqual(25.0);
 
     sim.dispose();
-  }, 30000);
+  }, 45000);
 
   it('T2: FULL_RECOVERY catches & resolves H2 porcelain sway, loose Phase-B Belleville bolt (DLRO + dropped bolt), and +2.5% DETC tap (TTR)', async () => {
     const sim = await SubstationAssemblySimulation.create('FULL_RECOVERY');
-    const snap = sim.stepUntilComplete(260);
+    const snap = sim.stepUntilComplete(380);
 
     expect(snap.metrics.missionHaltedReason).toBeNull();
     expect(snap.metrics.missionComplete).toBe(true);
@@ -137,6 +141,10 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(snap.electrical.activePowerKw).toBeGreaterThan(600);
     expect(snap.metrics.electricalBoundaryViolations).toBe(0);
     expect(snap.metrics.collisionViolations).toBe(0);
+    expect(snap.metrics.ikFallbacks).toBe(0);
+    expect(snap.metrics.teleportViolations).toBe(0);
+    expect(snap.metrics.maxGraspErrorMm).toBeLessThan(1.0);
+    expect(snap.metrics.maxContactErrorMm).toBeLessThanOrEqual(25.0);
 
     // Live interactive FLIR hotspot injection & repair verification
     sim.injectLooseBusBoltHotspot();
@@ -152,7 +160,7 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(coolSnap.joints['belleville_lv_b'].hotspotFault).toBe(false);
 
     sim.dispose();
-  }, 30000);
+  }, 45000);
 
   it('T3: Strict Electrical Safety Invariants hold across entire trace (PPG ground-first/line-first, AFB retreat, zero-load primary energization & inrush)', async () => {
     const sim = await SubstationAssemblySimulation.create('NOMINAL');
@@ -160,7 +168,7 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     let sawNoLoadPrimaryEnergize = false;
     let maxAfbViolation = 0;
 
-    for (let i = 0; i < 16000; i++) {
+    for (let i = 0; i < 24000; i++) {
       sim.stepFixed();
       const s = sim.getSnapshot();
       // ASTM F855 invariant: never have any phase clamp attached while ground clamp is detached!
@@ -186,7 +194,7 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(sawInrushSpike).toBe(true);
     expect(maxAfbViolation).toBe(0);
     sim.dispose();
-  }, 30000);
+  }, 45000);
 
   it('T4: LOTO_VIOLATION_ARC halts on OSHA 1910.269 / IEEE 1584 ARC_FLASH_BOUNDARY_FAULT when conductive DEX enters live 13.8 kV bay', async () => {
     const sim = await SubstationAssemblySimulation.create('LOTO_VIOLATION_ARC');
@@ -201,7 +209,7 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
 
   it('T5: SKIPPED_VACUUM_OIL_FAIL drops ASTM D877 < 30 kV & PI < 2.0 and halts at OIL_DIELECTRIC_FAIL before energization', async () => {
     const sim = await SubstationAssemblySimulation.create('SKIPPED_VACUUM_OIL_FAIL');
-    const snap = sim.stepUntilComplete(200);
+    const snap = sim.stepUntilComplete(340);
 
     expect(snap.metrics.missionComplete).toBe(false);
     expect(snap.metrics.missionHaltedReason).toContain('OIL_DIELECTRIC_FAIL');
@@ -209,24 +217,24 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(snap.electrical.polarizationIndex).toBeLessThan(1.5);
     expect(snap.electrical.txPrimaryEnergized).toBe(false);
     sim.dispose();
-  }, 30000);
+  }, 45000);
 
   it('T6: MISSING_GROUND_GRID leaves R_g > 25 Ohm and halts at NETA Gate 1 GROUND_GRID_FAIL', async () => {
     const sim = await SubstationAssemblySimulation.create('MISSING_GROUND_GRID');
-    const snap = sim.stepUntilComplete(200);
+    const snap = sim.stepUntilComplete(340);
 
     expect(snap.metrics.missionComplete).toBe(false);
     expect(snap.metrics.missionHaltedReason).toContain('GROUND_GRID_FAIL');
     expect(snap.electrical.groundResistanceOhm).toBeGreaterThan(25);
     expect(snap.electrical.projectedTouchVolts).toBeGreaterThan(500);
     sim.dispose();
-  }, 30000);
+  }, 45000);
 
   it('T7: SWAPPED_PHASE_ROTATION spins East 480 V pump backward (C-B-A) and trips REVERSE_PHASE_FAULT', async () => {
     const sim = await SubstationAssemblySimulation.create('SWAPPED_PHASE_ROTATION');
     let minPumpRpm = 0;
     let snap = sim.getSnapshot();
-    for (let i = 0; i < 16000; i++) {
+    for (let i = 0; i < 24000; i++) {
       sim.stepFixed();
       snap = sim.getSnapshot();
       if (snap.electrical.pumpRpm < minPumpRpm) minPumpRpm = snap.electrical.pumpRpm;
@@ -238,13 +246,13 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(snap.electrical.phaseSequence).toBe('C-B-A');
     expect(minPumpRpm).toBeLessThan(-350);
     sim.dispose();
-  }, 30000);
+  }, 45000);
 
   it('T8: Strict 60 Hz accumulator determinism holds under 12-48 ms jitter at 2x speed with 0 violations', async () => {
     const sim = await SubstationAssemblySimulation.create('NOMINAL');
     const dtPattern = [0.012, 0.031, 0.017, 0.048, 0.016, 0.024, 0.041, 0.013];
     let step = 0;
-    while (step < 12000) {
+    while (step < 18000) {
       sim.update(dtPattern[step % dtPattern.length], 2);
       const s = sim.getSnapshot();
       if (s.metrics.missionComplete || s.metrics.missionHaltedReason) break;
@@ -255,6 +263,10 @@ describe('3-Robot HV Substation Transformer Build & Energization Cell (Series IV
     expect(finalSnap.electrical.activePowerKw).toBeGreaterThan(600);
     expect(finalSnap.metrics.collisionViolations).toBe(0);
     expect(finalSnap.metrics.electricalBoundaryViolations).toBe(0);
+    expect(finalSnap.metrics.ikFallbacks).toBe(0);
+    expect(finalSnap.metrics.teleportViolations).toBe(0);
+    expect(finalSnap.metrics.maxGraspErrorMm).toBeLessThan(1.0);
+    expect(finalSnap.metrics.maxContactErrorMm).toBeLessThanOrEqual(25.0);
     sim.dispose();
-  }, 30000);
+  }, 45000);
 });

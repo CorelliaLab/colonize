@@ -390,8 +390,13 @@ export class SubstationHud {
     this.valPump.className = `metric-val ${el.phaseSequence === 'C-B-A' ? 'fault' : el.pumpRpm > 500 ? 'ok' : ''}`;
     this.drawInrushGraph(snap);
 
-    const colOk = snap.metrics.collisionViolations === 0 && snap.metrics.electricalBoundaryViolations === 0;
+    const colOk =
+      snap.metrics.collisionViolations === 0 &&
+      snap.metrics.electricalBoundaryViolations === 0 &&
+      snap.metrics.ikFallbacks === 0 &&
+      snap.metrics.teleportViolations === 0;
     this.safetySummaryEl.textContent = `${snap.metrics.collisionViolations} COL · ${snap.metrics.electricalBoundaryViolations} AFB · MAX ${el.maxJointTempC.toFixed(0)}°C`;
+    this.safetySummaryEl.title = `Closed-loop robotics audit: ${snap.metrics.ikFallbacks} IK fallbacks · ${snap.metrics.teleportViolations} teleports · max grasp err ${snap.metrics.maxGraspErrorMm.toFixed(2)} mm · max contact err ${snap.metrics.maxContactErrorMm.toFixed(1)} mm`;
     this.safetySummaryEl.style.color = !colOk || el.maxJointTempC > 65 ? '#f87171' : '#34d399';
 
     // 4. LOTO & Process Chips
