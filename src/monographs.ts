@@ -4,12 +4,21 @@ import katex from 'katex';
 import { marked } from 'marked';
 import mermaid from 'mermaid';
 
-// Series III (Version 3 — Active Cooperative Coarse-Fine Robotic Wall Framing & Room Assembly)
+// Series IV (Version 4 — Active Multi-Robot HV Substation Transformer & Microgrid Energization)
+import v4_00 from '../docs/v4-substation/00-index.md?raw';
+import v4_01 from '../docs/v4-substation/01-power-triplets-and-substation-architecture.md?raw';
+import v4_02 from '../docs/v4-substation/02-transformer-dressout-buswork-and-joining.md?raw';
+import v4_03 from '../docs/v4-substation/03-loto-energization-and-commissioning-qa.md?raw';
+import v4_04 from '../docs/v4-substation/04-substation-crews-and-the-hv-specialist-robot.md?raw';
+import v4_05 from '../docs/v4-substation/05-system-design-and-demo-plan.md?raw';
+
+// Series III (Version 3 — Cooperative Coarse-Fine Robotic Wall Framing & Room Assembly)
 import v3_00 from '../docs/v3-framing/00-index.md?raw';
 import v3_01 from '../docs/v3-framing/01-wall-framing-anatomy-and-slab-erection.md?raw';
 import v3_02 from '../docs/v3-framing/02-fastening-anchoring-and-structural-qa.md?raw';
 import v3_03 from '../docs/v3-framing/03-crew-collaboration-and-coarse-fine-mechanics.md?raw';
 import v3_04 from '../docs/v3-framing/04-system-design-and-demo-plan.md?raw';
+import v3_05 from '../docs/v3-framing/05-dual-robot-room-frame-demo-findings.md?raw';
 
 // Series II (Version 2 — Industrialized Robotic Construction Collective & Flat-Pack 7-DOF Cell)
 import v2_00 from '../docs/v2-collective/00-index.md?raw';
@@ -34,7 +43,7 @@ import v1_09 from '../docs/v1-swarm/09-workpiece-actuated-assembly.md?raw';
 import v1_10 from '../docs/v1-swarm/10-cranes-and-hanging-rigs.md?raw';
 import v1_11 from '../docs/v1-swarm/11-elevation-trade-study-and-v2-1-architecture.md?raw';
 
-type SeriesVersion = 'v3' | 'v2' | 'v1';
+type SeriesVersion = 'v4' | 'v3' | 'v2' | 'v1';
 
 interface MonographEntry {
   version: SeriesVersion;
@@ -46,6 +55,69 @@ interface MonographEntry {
   fileName: string;
   markdown: string;
 }
+
+const V4_VOLUMES: MonographEntry[] = [
+  {
+    version: 'v4',
+    folder: 'v4-substation',
+    id: 'v4/00-index',
+    group: 'Series IV Overview',
+    code: 'INDEX',
+    shortTitle: 'Series IV Index, Scope & Glossary',
+    fileName: '00-index.md',
+    markdown: v4_00,
+  },
+  {
+    version: 'v4',
+    folder: 'v4-substation',
+    id: 'v4/01-power-triplets',
+    group: 'Substation Power & Field Research',
+    code: 'VOL. 01',
+    shortTitle: 'Power Triplets & Substation Architecture',
+    fileName: '01-power-triplets-and-substation-architecture.md',
+    markdown: v4_01,
+  },
+  {
+    version: 'v4',
+    folder: 'v4-substation',
+    id: 'v4/02-dressout-buswork',
+    group: 'Substation Power & Field Research',
+    code: 'VOL. 02',
+    shortTitle: 'Transformer Dress-Out, Overhead & Joining',
+    fileName: '02-transformer-dressout-buswork-and-joining.md',
+    markdown: v4_02,
+  },
+  {
+    version: 'v4',
+    folder: 'v4-substation',
+    id: 'v4/03-loto-neta-energization',
+    group: 'Electrical Safety, QA & Crews',
+    code: 'VOL. 03',
+    shortTitle: 'LOTO, ANSI/NETA QA & Energization',
+    fileName: '03-loto-energization-and-commissioning-qa.md',
+    markdown: v4_03,
+  },
+  {
+    version: 'v4',
+    folder: 'v4-substation',
+    id: 'v4/04-crews-volt-tech',
+    group: 'Electrical Safety, QA & Crews',
+    code: 'VOL. 04',
+    shortTitle: 'Substation Crews & HV Robot (VOLT-TECH)',
+    fileName: '04-substation-crews-and-the-hv-specialist-robot.md',
+    markdown: v4_04,
+  },
+  {
+    version: 'v4',
+    folder: 'v4-substation',
+    id: 'v4/05-system-design-plan',
+    group: 'System Design & Demo Plan',
+    code: 'VOL. 05',
+    shortTitle: '3-Robot Substation System Design & Plan',
+    fileName: '05-system-design-and-demo-plan.md',
+    markdown: v4_05,
+  },
+];
 
 const V3_VOLUMES: MonographEntry[] = [
   {
@@ -97,6 +169,16 @@ const V3_VOLUMES: MonographEntry[] = [
     shortTitle: 'Dual-Robot Room Frame System Design & Plan',
     fileName: '04-system-design-and-demo-plan.md',
     markdown: v3_04,
+  },
+  {
+    version: 'v3',
+    folder: 'v3-framing',
+    id: 'v3/05-room-frame-demo-findings',
+    group: 'Experimental Cell Findings',
+    code: 'VOL. 05',
+    shortTitle: 'Room Frame Demo Findings & Scaling Limits',
+    fileName: '05-dual-robot-room-frame-demo-findings.md',
+    markdown: v3_05,
   },
 ];
 
@@ -296,7 +378,7 @@ const V1_VOLUMES: MonographEntry[] = [
   },
 ];
 
-const ALL_VOLUMES: MonographEntry[] = [...V3_VOLUMES, ...V2_VOLUMES, ...V1_VOLUMES];
+const ALL_VOLUMES: MonographEntry[] = [...V4_VOLUMES, ...V3_VOLUMES, ...V2_VOLUMES, ...V1_VOLUMES];
 
 interface RenderedResult {
   html: string;
@@ -445,10 +527,11 @@ const elArticle = document.getElementById('monograph-article')!;
 const elTocList = document.getElementById('toc-list')!;
 const elPager = document.getElementById('pager-nav')!;
 const elThemeBtn = document.getElementById('btn-theme-toggle')!;
+const elBtnV4 = document.getElementById('btn-series-v4')!;
 const elBtnV3 = document.getElementById('btn-series-v3')!;
 const elBtnV2 = document.getElementById('btn-series-v2')!;
 const elBtnV1 = document.getElementById('btn-series-v1')!;
-const elBtnJumpV3 = document.getElementById('btn-jump-v3')!;
+const elBtnJumpV4 = document.getElementById('btn-jump-v4')!;
 const elArchiveBanner = document.getElementById('archive-banner')!;
 const elTopbarTitle = document.getElementById('topbar-series-title')!;
 const elSidebarLabel = document.getElementById('sidebar-series-label')!;
@@ -456,23 +539,24 @@ const elSidebarNoteText = document.getElementById('sidebar-note-text')!;
 const elSidebarLinks = document.getElementById('sidebar-sim-links')!;
 const elGithubDocs = document.getElementById('link-github-docs') as HTMLAnchorElement;
 
-let currentVolumeId = 'v3/00-index';
+let currentVolumeId = 'v4/00-index';
 let currentDiagrams: { id: string; code: string }[] = [];
 
 function getVolumesForVersion(ver: SeriesVersion): MonographEntry[] {
+  if (ver === 'v4') return V4_VOLUMES;
   if (ver === 'v3') return V3_VOLUMES;
   return ver === 'v2' ? V2_VOLUMES : V1_VOLUMES;
 }
 
 function resolveHashToVolume(): string {
   const hash = window.location.hash.replace(/^#/, '').trim();
-  if (!hash) return 'v3/00-index';
+  if (!hash) return 'v4/00-index';
   const exact = ALL_VOLUMES.find((v) => v.id === hash);
   if (exact) return exact.id;
   // Backward compatibility for old v1 hashes like #01-biology or #00-index
   const legacyV1 = V1_VOLUMES.find((v) => v.id === `v1/${hash}` || v.fileName === hash);
   if (legacyV1) return legacyV1.id;
-  return 'v3/00-index';
+  return 'v4/00-index';
 }
 
 function renderSidebar(activeVer: SeriesVersion): void {
@@ -501,6 +585,8 @@ function renderSidebar(activeVer: SeriesVersion): void {
   }
 
   // Update version tabs and metadata chrome
+  elBtnV4.classList.toggle('active', activeVer === 'v4');
+  elBtnV4.setAttribute('aria-selected', String(activeVer === 'v4'));
   elBtnV3.classList.toggle('active', activeVer === 'v3');
   elBtnV3.setAttribute('aria-selected', String(activeVer === 'v3'));
   elBtnV2.classList.toggle('active', activeVer === 'v2');
@@ -509,11 +595,18 @@ function renderSidebar(activeVer: SeriesVersion): void {
   elBtnV1.setAttribute('aria-selected', String(activeVer === 'v1'));
   elArchiveBanner.hidden = activeVer !== 'v1';
 
-  if (activeVer === 'v3') {
+  if (activeVer === 'v4') {
+    elTopbarTitle.textContent = 'Series IV · HV Substation Monographs';
+    elSidebarLabel.textContent = 'Series IV · v4 Substation';
+    elSidebarNoteText.innerHTML =
+      'Rendered directly from <code>docs/v4-substation/*.md</code> covering 13.8 kV→480Y/277 V power triplets, IEEE C57.93 dress-out, LOTO/NETA commissioning, and our 3-robot substation design.';
+    elSidebarLinks.innerHTML = `<a href="./substation.html">3-Robot HV Substation Sim →</a><a href="./framing.html">Series III Room Frame Sim →</a>`;
+    elGithubDocs.href = 'https://github.com/CorelliaLab/colonize/tree/main/docs/v4-substation';
+  } else if (activeVer === 'v3') {
     elTopbarTitle.textContent = 'Series III · Coarse-Fine Framing Monographs';
     elSidebarLabel.textContent = 'Series III · v3 Framing';
     elSidebarNoteText.innerHTML =
-      'Rendered directly from <code>docs/v3-framing/*.md</code> covering real-world wall framing, slab anchoring, crew teamwork, and our dual-robot room frame architecture.';
+      'Rendered directly from <code>docs/v3-framing/*.md</code> covering real-world wall framing, slab anchoring, crew teamwork, our dual-robot room frame architecture &amp; retrospective (Vol. 05).';
     elSidebarLinks.innerHTML = `<a href="./framing.html">Dual-Robot Room Frame Sim →</a><a href="./flatpack.html">Flat-Pack 7-DOF Cell Sim →</a>`;
     elGithubDocs.href = 'https://github.com/CorelliaLab/colonize/tree/main/docs/v3-framing';
   } else if (activeVer === 'v2') {
@@ -573,7 +666,7 @@ function buildTocAndWireLinks(activeVer: SeriesVersion): void {
 
   elArticle.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
     const href = link.getAttribute('href') ?? '';
-    if (href.startsWith('#v1/') || href.startsWith('#v2/') || href.startsWith('#v3/')) {
+    if (href.startsWith('#v1/') || href.startsWith('#v2/') || href.startsWith('#v3/') || href.startsWith('#v4/')) {
       const targetId = href.slice(1);
       if (ALL_VOLUMES.some((v) => v.id === targetId)) {
         link.addEventListener('click', (e) => {
@@ -626,7 +719,7 @@ function renderPager(activeVer: SeriesVersion): void {
 }
 
 function selectVolume(id: string, pushHash: boolean): void {
-  const vol = ALL_VOLUMES.find((v) => v.id === id) ?? V3_VOLUMES[0];
+  const vol = ALL_VOLUMES.find((v) => v.id === id) ?? V4_VOLUMES[0];
   currentVolumeId = vol.id;
 
   if (pushHash && window.location.hash !== `#${vol.id}`) {
@@ -643,10 +736,11 @@ function selectVolume(id: string, pushHash: boolean): void {
   void renderMermaidDiagrams(diagrams);
 }
 
+elBtnV4.addEventListener('click', () => selectVolume('v4/00-index', true));
 elBtnV3.addEventListener('click', () => selectVolume('v3/00-index', true));
 elBtnV2.addEventListener('click', () => selectVolume('v2/00-index', true));
 elBtnV1.addEventListener('click', () => selectVolume('v1/00-index', true));
-elBtnJumpV3.addEventListener('click', () => selectVolume('v3/00-index', true));
+elBtnJumpV4.addEventListener('click', () => selectVolume('v4/00-index', true));
 
 elThemeBtn.addEventListener('click', () => {
   const html = document.documentElement;

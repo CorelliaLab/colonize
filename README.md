@@ -1,14 +1,16 @@
-# Colonize — Dual-Robot Construction Framing, Flat-Pack Assembly & Robotics Monographs
+# Colonize — Multi-Robot Substation Construction, Room Framing, Flat-Pack Assembly & Monographs
 
 - **Project Overview & Landing Page:** https://corellialab.github.io/colonize/
-- **Series III Flagship Demo — Dual-Robot (Coarse + Fine) Freestanding Room Frame Cell (`ATLAS-FRAME` + `DEX-FRAME` · Rapier3D):** https://corellialab.github.io/colonize/framing.html
+- **Series IV Flagship Demo — 3-Robot 1,500 kVA HV Substation Build & Microgrid Energization (`ATLAS-SUB` + `DEX-MECH` + `VOLT-TECH`):** https://corellialab.github.io/colonize/substation.html
+  - Three trade-specialized robots lock out a `13.8 kV` prime generator and East `480 V` switchboard, Cadweld an `IEEE 80` copper ground grid, field-dress a `1,500 kVA` (`13.8 kV Δ → 480Y/277 V`) substation transformer (4 finned oil radiators, conservator + `5°` Buchholz relay, 3 brittle glazed porcelain `15 kV` HV bushings with internal copper draw-leads, `4.5 m` H-frame gantry + `15 kV GOAB` switch, `1/0 ACSR` catenary spans, and `2,000 A` Belleville-bolted copper busbars), pull `< 1 Torr` vacuum & oil fill, pass 6 `ANSI/NETA ATS-2025` commissioning tests, and energize a `480Y/277 V` operations cabin & 3-phase dewatering pump station (`~640 kW`) with live FLIR thermal inspection
+  - 6 interactive modes: **Full Build + Autonomous Fault Recovery**, **Clean Nominal**, **Skipped LOTO (Arc-Flash Halt)**, **Skipped Vacuum (Wet Oil Fail)**, **Missing Ground Grid (`R_g` Fail)**, and **Swapped Phases (Reverse Pump Trip)** — verified headlessly by Vitest `T0–T8`
+- **Series III Structural Demo — Dual-Robot (Coarse + Fine) Freestanding Room Frame Cell (`ATLAS-FRAME` + `DEX-FRAME` · Rapier3D):** https://corellialab.github.io/colonize/framing.html
   - Two collaborating robots build a `3.66 m × 3.05 m × 2.44 m` (`12' × 10' × 8'`) freestanding raw-stud `2×4` room frame (including 1 window wall & 1 door wall) on a cured concrete slab
   - Every single stud placed & SDWS-screwed individually on the flat assembly apron, tilted up by `ATLAS-FRAME`'s balanced 2-point spreader, match-drilled & bolted with `13 × 1/2"` `Titen HD` concrete slab anchors, braced with temporary `68°` steel kickers + flush `Method LIB` galvanized diagonal straps, tied across all 4 California corners + overlapping double top plates, and certified under an orthogonal `600 N` lateral proof-load test
   - 5 interactive engineering modes: **Full Build + Fault Recovery**, **Clean Nominal**, **No Method LIB (Racking Ablation)**, **Untied Corners (Seam Tear-Open)**, and **Early Release (Rapier3D Gravity Collapse)**
-  - Continuous `60 Hz` dual-robot zero-clipping collision verification (`0` violations verified headlessly by Vitest `T0–T7`)
-- **Series II Precision Demo — Bimanual 7-DOF Flat-Pack Cabinet Cell (Rapier3D + Toolbelt + Zero-Clipping):** https://corellialab.github.io/colonize/flatpack.html
+- **Series II Precision Demo — Bimanual 7-DOF Flat-Pack Cabinet Cell (Rapier3D + Toolbelt):** https://corellialab.github.io/colonize/flatpack.html
 - **Series II Site Overview (5 Dynamic-Range Construction Collective Builds):** https://corellialab.github.io/colonize/collective.html
-- **Research Monographs (Series III Framing + Series II Collective + Series I v1 Archive):** https://corellialab.github.io/colonize/monographs.html
+- **Research Monographs (Series IV Substation + Series III Framing + Series II Collective + Series I v1 Archive):** https://corellialab.github.io/colonize/monographs.html
 - **Version 1 Archive (Bio-Inspired Stigmergic Swarm Era):**
   - **v1.1 Corbelled Lunar Vault Swarm:** https://corellialab.github.io/colonize/v1/vault.html
   - **v1.0 Underground Voxel Moonbase:** https://corellialab.github.io/colonize/v1/voxel.html
@@ -36,15 +38,25 @@ Every build keeps structural framing **raw and exposed** (zero opaque drywall hi
 
 ---
 
-## Series III Research Monographs (`docs/v3-framing/` — Active)
+## Series IV Research Monographs (`docs/v4-substation/` — Active)
 
-Rendered online with KaTeX, Mermaid diagrams, dark/paper themes, and a **v3 / v2 / v1 Series Switcher** at [monographs.html](https://corellialab.github.io/colonize/monographs.html):
+Rendered online with KaTeX, Mermaid diagrams, dark/paper themes, and a **v4 / v3 / v2 / v1 Series Switcher** at [monographs.html](https://corellialab.github.io/colonize/monographs.html):
+
+- **INDEX:** [Series IV Master Index, Scope & Substation Glossary](./docs/v4-substation/00-index.md)
+- **VOL. 01:** [Real-World Power Triplets, Transformer Field Erection Paradigms & Substation Yard Architecture](./docs/v4-substation/01-power-triplets-and-substation-architecture.md)
+- **VOL. 02:** [Transformer Field Dress-Out, Overhead Line Suspension & High-Current Electrical Joining](./docs/v4-substation/02-transformer-dressout-buswork-and-joining.md)
+- **VOL. 03:** [LOTO Isolation, ANSI/NETA Acceptance Testing & Controlled Energization Sequencing](./docs/v4-substation/03-loto-energization-and-commissioning-qa.md)
+- **VOL. 04:** [Substation Jobsite Crews, Arc-Flash Physics & The Evidence-Based Case for an HV Specialist Robot (`VOLT-TECH`)](./docs/v4-substation/04-substation-crews-and-the-hv-specialist-robot.md)
+- **VOL. 05:** [Proposed System Design & Implementation Plan — 3-Robot Substation Transformer Build & Microgrid Energization Demo](./docs/v4-substation/05-system-design-and-demo-plan.md)
+
+## Series III Research Monographs (`docs/v3-framing/`)
 
 - **INDEX:** [Series III Master Index, Scope & Glossary](./docs/v3-framing/00-index.md)
 - **VOL. 01:** [Wall Framing Anatomy, Ground Assembly & Tilt-Up Erection on a Concrete Slab](./docs/v3-framing/01-wall-framing-anatomy-and-slab-erection.md)
 - **VOL. 02:** [Fastening Schedules, Concrete Anchoring, Wall-to-Wall Tie-In & Structural Verification QA](./docs/v3-framing/02-fastening-anchoring-and-structural-qa.md)
 - **VOL. 03:** [Minute Details of Framing Crew Collaboration & Coarse-Fine Robotic Manipulation Mechanics](./docs/v3-framing/03-crew-collaboration-and-coarse-fine-mechanics.md)
 - **VOL. 04:** [Proposed System Design & Implementation Plan — Dual-Robot Freestanding Room Frame Demo](./docs/v3-framing/04-system-design-and-demo-plan.md)
+- **VOL. 05:** [Dual-Robot Freestanding Room Frame Demo — Experimental Findings, Failure Modes & Scaling Limits](./docs/v3-framing/05-dual-robot-room-frame-demo-findings.md)
 
 ## Series II Research Monographs (`docs/v2-collective/`)
 

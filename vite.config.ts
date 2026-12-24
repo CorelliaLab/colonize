@@ -11,6 +11,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        substation: resolve(__dirname, 'substation.html'),
         framing: resolve(__dirname, 'framing.html'),
         flatpack: resolve(__dirname, 'flatpack.html'),
         collective: resolve(__dirname, 'collective.html'),

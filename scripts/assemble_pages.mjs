@@ -44,5 +44,5 @@ if (fs.existsSync(path.resolve('exports'))) {
 }
 
 console.log(
-  'Assembled GitHub Pages site in dist_site/ (index.html [Overview] + framing.html [Dual-Robot Room Frame] + flatpack.html [7-DOF Cell] + collective.html + monographs.html + v1/*)',
+  'Assembled GitHub Pages site in dist_site/ (index.html [Overview] + substation.html [Series IV 3-Robot Substation] + framing.html [Room Frame] + flatpack.html [7-DOF Cell] + collective.html + monographs.html + v1/*)',
 );
