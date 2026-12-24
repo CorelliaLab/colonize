@@ -2,7 +2,7 @@ import './styles.css';
 import { FRAMING_CAMERA_PRESETS } from './roomSpec.ts';
 import { FramingSceneManager } from './renderer/scene.ts';
 import { FramingAssemblySimulation } from './simulation.ts';
-import type { FramingSimMode, FramingSnapshot } from './types.ts';
+import type { FramingSimMode, FramingSnapshot, Vec3 } from './types.ts';
 import { FramingHud } from './ui/hud.ts';
 
 declare global {
@@ -11,7 +11,11 @@ declare global {
       getSnapshot: () => FramingSnapshot | null;
       setMode: (m: FramingSimMode) => Promise<void>;
       setSpeed: (s: number) => void;
-      setCamera: (idx: number) => void;
+      setCamera: (idx: number, smooth?: boolean) => void;
+      setCameraLookAt: (pos: Vec3, target: Vec3, smooth?: boolean) => void;
+      setPostFx: (enabled: boolean) => void;
+      setManualRender: (manual: boolean) => void;
+      renderManualStep: (simDtSec: number, renderDtSec?: number) => FramingSnapshot | null;
       stepSeconds: (sec: number) => void;
       triggerShove: () => boolean;
     };
@@ -130,16 +134,44 @@ async function bootstrap(): Promise<void> {
 
   await loadMode('FULL_RECOVERY');
 
+  let manualRender = false;
+  let manualTickRemainder = 0;
+
   window.__FRAMING_DEMO__ = {
     getSnapshot: () => latestSnap,
-    setMode: async (m) => loadMode(m),
+    setMode: async (m) => {
+      manualTickRemainder = 0;
+      await loadMode(m);
+    },
     setSpeed: (s) => {
       speed = s;
       syncHudControls();
     },
-    setCamera: (idx) => {
+    setCamera: (idx, smooth = true) => {
       const cam = FRAMING_CAMERA_PRESETS[idx];
-      if (cam) sceneMgr.flyTo(cam.pos, cam.target);
+      if (cam) sceneMgr.flyTo(cam.pos, cam.target, smooth);
+    },
+    setCameraLookAt: (pos, target, smooth = true) => {
+      sceneMgr.flyTo(pos, target, smooth);
+    },
+    setPostFx: (enabled) => {
+      sceneMgr.setOption('postFx', enabled);
+      syncHudControls();
+    },
+    setManualRender: (manual) => {
+      manualRender = manual;
+    },
+    renderManualStep: (simDtSec, renderDtSec = 1 / 20) => {
+      if (!sim) return null;
+      const totalTicks = simDtSec * 60 + manualTickRemainder;
+      const wholeTicks = Math.floor(totalTicks);
+      manualTickRemainder = totalTicks - wholeTicks;
+      for (let i = 0; i < wholeTicks; i++) sim.stepFixed();
+      latestSnap = sim.getSnapshot();
+      sceneMgr.sync(latestSnap, renderDtSec);
+      hud.update(latestSnap);
+      sceneMgr.render();
+      return latestSnap;
     },
     stepSeconds: (sec) => {
       if (!sim) return;
@@ -148,6 +180,7 @@ async function bootstrap(): Promise<void> {
       latestSnap = sim.getSnapshot();
       sceneMgr.sync(latestSnap, 1 / 60);
       hud.update(latestSnap);
+      sceneMgr.render();
     },
     triggerShove: () => Boolean(sim?.triggerLateralShove({ x: -1, y: 0, z: 0 }, undefined, 600)),
   };
@@ -157,6 +190,10 @@ async function bootstrap(): Promise<void> {
 
   function frame(now: number): void {
     requestAnimationFrame(frame);
+    if (manualRender) {
+      lastTime = now;
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
 

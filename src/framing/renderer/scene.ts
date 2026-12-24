@@ -105,15 +105,18 @@ export class FramingSceneManager {
     const hero = FRAMING_CAMERA_PRESETS[0];
     this.camera.position.set(hero.pos.x, hero.pos.y, hero.pos.z);
 
+    const recordFast =
+      typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('record') === '1';
+
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !recordFast,
       powerPreference: 'high-performance',
       stencil: false,
     });
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(recordFast ? 0.85 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = recordFast ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.96;
     container.appendChild(this.renderer.domElement);
@@ -220,10 +223,12 @@ export class FramingSceneManager {
     const hemi = new THREE.HemisphereLight('#dbeafe', '#78716c', 0.54);
     this.scene.add(hemi);
 
+    const recordFast =
+      typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('record') === '1';
     const sunLight = new THREE.DirectionalLight('#fff5e4', 2.15);
     sunLight.position.copy(sunDir).multiplyScalar(18);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.mapSize.set(recordFast ? 1024 : 2048, recordFast ? 1024 : 2048);
     sunLight.shadow.camera.near = 2;
     sunLight.shadow.camera.far = 42;
     sunLight.shadow.camera.left = -9.5;
@@ -529,8 +534,8 @@ export class FramingSceneManager {
     this.shoveHandler = fn;
   }
 
-  public flyTo(pos: Vec3, target: Vec3): void {
-    void this.controls.setLookAt(pos.x, pos.y, pos.z, target.x, target.y, target.z, true);
+  public flyTo(pos: Vec3, target: Vec3, smooth = true): void {
+    void this.controls.setLookAt(pos.x, pos.y, pos.z, target.x, target.y, target.z, smooth);
   }
 
   private handlePointerDown(ev: PointerEvent): void {

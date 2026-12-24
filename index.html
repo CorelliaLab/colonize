@@ -101,17 +101,50 @@
         </div>
       </section>
 
-      <!-- 2. TOP WALKTHROUGH VIDEO -->
-      <section aria-label="Walkthrough video">
+      <!-- 2. TOP WALKTHROUGH VIDEOS (PAGINATED) -->
+      <section aria-label="Recorded walkthrough videos">
         <div class="crosshair-box video-card">
           <div class="video-meta-bar">
             <div class="video-meta-left">
-              <span class="pill-dot terracotta"></span>
-              <span class="video-meta-title">LATEST RECORDED WALKTHROUGH // BIMANUAL 7-DOF AUTONOMY</span>
+              <span class="pill-dot terracotta" id="video-meta-dot"></span>
+              <span class="video-meta-title" id="video-meta-title">WALKTHROUGH 01 / 02 // DUAL-ROBOT FREESTANDING ROOM FRAME</span>
             </div>
             <div class="video-meta-right">
-              <span class="video-badge" id="video-chapter-badge">00:00 · Cell &amp; DFAA Grasps</span>
-              <a href="./flatpack.html" style="text-decoration:none;color:inherit">Open live sim ↗</a>
+              <span class="video-badge" id="video-chapter-badge">00:00 · Gravity &amp; Flat Apron</span>
+              <a href="./framing.html" id="video-sim-link" class="video-sim-link">Open Room Frame sim ↗</a>
+            </div>
+          </div>
+
+          <div class="video-pager-bar" role="tablist" aria-label="Select walkthrough video">
+            <div class="video-pager-tabs">
+              <button
+                type="button"
+                class="video-tab active"
+                role="tab"
+                aria-selected="true"
+                data-video-idx="0"
+              >
+                <span class="pill-dot terracotta"></span>
+                <span>01 · Dual-Robot Room Frame</span>
+                <span class="video-tab-tag">NEW</span>
+              </button>
+              <button
+                type="button"
+                class="video-tab"
+                role="tab"
+                aria-selected="false"
+                data-video-idx="1"
+              >
+                <span class="pill-dot sage"></span>
+                <span>02 · Bimanual 7-DOF Flat-Pack</span>
+                <span class="video-tab-tag">SERIES II</span>
+              </button>
+            </div>
+
+            <div class="video-pager-controls">
+              <button type="button" class="pager-arrow" id="video-prev" aria-label="Previous walkthrough video" title="Previous walkthrough">←</button>
+              <span class="pager-counter" id="video-counter">1 / 2</span>
+              <button type="button" class="pager-arrow" id="video-next" aria-label="Next walkthrough video" title="Next walkthrough">→</button>
             </div>
           </div>
 
@@ -121,29 +154,29 @@
               controls
               playsinline
               preload="metadata"
-              src="./bimanual_flatpack_autonomy_demo.mp4"
+              src="./dual_robot_framing_demo.mp4"
             >
               Your browser does not support embedded MP4 playback.
-              <a href="./bimanual_flatpack_autonomy_demo.mp4">Download the walkthrough video.</a>
+              <a id="video-download-link" href="./dual_robot_framing_demo.mp4">Download the walkthrough video.</a>
             </video>
           </div>
 
-          <div class="video-chapters">
+          <div class="video-chapters" id="video-chapters">
             <button type="button" class="chap-btn active" data-chap="0">
               <span class="chap-time">00:00</span>
-              <span class="chap-name">Cell &amp; DFAA Grasps</span>
+              <span class="chap-name">Gravity &amp; Flat Apron</span>
             </button>
             <button type="button" class="chap-btn" data-chap="1">
-              <span class="chap-time">00:32</span>
-              <span class="chap-name">Bimanual Marriage</span>
+              <span class="chap-time">00:45</span>
+              <span class="chap-name">Tilt-Up &amp; 55 N·m Anchors</span>
             </button>
             <button type="button" class="chap-btn" data-chap="2">
-              <span class="chap-time">01:08</span>
-              <span class="chap-name">90° Corner &amp; Faults</span>
+              <span class="chap-time">01:09</span>
+              <span class="chap-name">Window, Door &amp; Corners</span>
             </button>
             <button type="button" class="chap-btn" data-chap="3">
-              <span class="chap-time">01:42</span>
-              <span class="chap-name">Live Shove Recovery</span>
+              <span class="chap-time">01:56</span>
+              <span class="chap-name">Racking &amp; 600 N Proof Test</span>
             </button>
           </div>
         </div>

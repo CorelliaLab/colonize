@@ -335,6 +335,111 @@ a {
   font-weight: 500;
 }
 
+.video-sim-link {
+  text-decoration: none;
+  color: rgb(var(--c-espresso));
+  font-weight: 600;
+  transition: color 0.15s ease;
+}
+
+.video-sim-link:hover {
+  color: rgb(var(--c-terracotta));
+}
+
+.video-pager-bar {
+  padding: 8px 14px;
+  border-bottom: 1px solid rgb(var(--c-sand));
+  background: rgb(var(--c-linen-card));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.video-pager-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.video-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5.5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--c-sand));
+  background: transparent;
+  color: rgb(var(--c-umber));
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.video-tab:hover {
+  border-color: rgb(var(--c-espresso) / 0.45);
+  color: rgb(var(--c-espresso));
+}
+
+.video-tab.active {
+  border-color: rgb(var(--c-terracotta));
+  background: rgb(var(--c-terracotta) / 0.1);
+  color: rgb(var(--c-espresso));
+}
+
+.video-tab-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: rgb(var(--c-umber-faint));
+}
+
+.video-tab.active .video-tab-tag {
+  color: rgb(var(--c-terracotta));
+  font-weight: 600;
+}
+
+.video-pager-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgb(var(--c-umber));
+}
+
+.pager-arrow {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--c-sand));
+  background: rgb(var(--c-linen-alt) / 0.55);
+  color: rgb(var(--c-espresso));
+  font-family: var(--font-mono);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.pager-arrow:hover {
+  border-color: rgb(var(--c-terracotta));
+  background: rgb(var(--c-terracotta) / 0.1);
+}
+
+.pager-counter {
+  min-width: 34px;
+  text-align: center;
+  font-weight: 600;
+  color: rgb(var(--c-espresso));
+}
+
 .video-stage {
   background: #0b0d10;
   position: relative;
@@ -637,7 +742,7 @@ a {
 
 /* Footer Colophon */
 .op-footer {
-  max-width: 1020px;
+  max-width: 1080px;
   margin: 0 auto;
   padding: 24px 24px 48px;
   border-top: 1px solid rgb(var(--c-sand));
