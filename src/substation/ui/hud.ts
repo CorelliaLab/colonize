@@ -11,7 +11,10 @@ export interface SubstationHudCallbacks {
   onSelectCamera: (id: CameraFocusId) => void;
   onInjectHotspot: () => void;
   onRepairHotspot: () => void;
-  onInjectPorcelainFault: () => void;
+  onDropLoad: () => void;
+  onTriggerWindGust: () => void;
+  onDropBarricade: () => void;
+  onPerturbLaydown: () => void;
 }
 
 export class SubstationHud {
@@ -50,6 +53,7 @@ export class SubstationHud {
   private atlasActEl!: HTMLElement;
   private dexActEl!: HTMLElement;
   private voltActEl!: HTMLElement;
+  private physicsStripEl!: HTMLElement;
   private safetySummaryEl!: HTMLElement;
   private logEl!: HTMLElement;
 
@@ -172,17 +176,21 @@ export class SubstationHud {
         </div>
 
         <div class="ee-panel">
-          <div class="panel-head"><span>3-Robot Substation Crew</span></div>
+          <div class="panel-head"><span>3-Robot Crew &amp; Live Physics Perturbations</span></div>
           <div class="crew-list">
             <div class="crew-row"><div class="crew-name atlas">ATLAS-SUB · Heavy Crane (500 kg)</div><div class="crew-act" id="act-atlas">Standby</div></div>
             <div class="crew-row"><div class="crew-name dex">DEX-MECH · Dress-Out &amp; Dead Wiring</div><div class="crew-act" id="act-dex">Standby</div></div>
             <div class="crew-row"><div class="crew-name volt">VOLT-TECH · HV Sparky &amp; NETA Rover</div><div class="crew-act" id="act-volt">Standby</div></div>
           </div>
+          <div class="physics-strip" id="physics-strip">38 RB · SWAY 0.0° · 0 A* REROUTES · 0 N</div>
           <div class="fault-btn-grid">
-            <button type="button" class="hud-btn danger" id="btn-hotspot">🔥 Loose Bus Bolt</button>
-            <button type="button" class="hud-btn" id="btn-repair">🔧 Re-Torque 54 N·m</button>
+            <button type="button" class="hud-btn perturb" id="btn-wind" title="Apply a real lateral wind impulse to ATLAS's suspended pendulum load">💨 Wind Gust</button>
+            <button type="button" class="hud-btn perturb" id="btn-barricade" title="Drop a real 85 kg Rapier3D barricade ahead of the active robot to trigger live A* detouring">🚧 Drop Barricade</button>
+            <button type="button" class="hud-btn perturb" id="btn-perturb" title="Physically shift and twist all staged Rapier3D modules on the laydown deck (±14 cm, ±14°)">🎲 Perturb Laydown</button>
+            <button type="button" class="hud-btn danger" id="btn-drop-load" title="Release the carried Rapier3D dynamic module into true -9.81 m/s² gravity freefall">💥 Drop Load</button>
+            <button type="button" class="hud-btn danger" id="btn-hotspot" title="Loosen Phase-B copper bus bolt to 11.5 N·m (2,200 µΩ) to trigger a live FLIR hotspot">🔥 Loose Bus Bolt</button>
+            <button type="button" class="hud-btn" id="btn-repair" title="Dispatch VOLT-TECH to lock out breakers and DEX-MECH via A* to physically re-torque Phase B to 54 N·m">🔧 Dispatch Crew</button>
           </div>
-          <button type="button" class="hud-btn danger" id="btn-porcelain" style="width:100%;margin-top:6px;">💥 Test Porcelain Tilt Fracture (&gt;2.5°)</button>
         </div>
 
         <div class="ee-panel">
@@ -224,6 +232,7 @@ export class SubstationHud {
     this.atlasActEl = this.root.querySelector('#act-atlas')!;
     this.dexActEl = this.root.querySelector('#act-dex')!;
     this.voltActEl = this.root.querySelector('#act-volt')!;
+    this.physicsStripEl = this.root.querySelector('#physics-strip')!;
     this.safetySummaryEl = this.root.querySelector('#safety-summary')!;
     this.logEl = this.root.querySelector('#event-log')!;
 
@@ -256,9 +265,12 @@ export class SubstationHud {
     this.modeSelect.addEventListener('change', () => {
       this.cb.onChangeMode(this.modeSelect.value as SubstationSimMode);
     });
+    this.root.querySelector('#btn-wind')!.addEventListener('click', () => this.cb.onTriggerWindGust());
+    this.root.querySelector('#btn-barricade')!.addEventListener('click', () => this.cb.onDropBarricade());
+    this.root.querySelector('#btn-perturb')!.addEventListener('click', () => this.cb.onPerturbLaydown());
+    this.root.querySelector('#btn-drop-load')!.addEventListener('click', () => this.cb.onDropLoad());
     this.root.querySelector('#btn-hotspot')!.addEventListener('click', () => this.cb.onInjectHotspot());
     this.root.querySelector('#btn-repair')!.addEventListener('click', () => this.cb.onRepairHotspot());
-    this.root.querySelector('#btn-porcelain')!.addEventListener('click', () => this.cb.onInjectPorcelainFault());
   }
 
   public syncButtonStates(paused: boolean, autoFollow: boolean, flirOn: boolean): void {
@@ -425,10 +437,17 @@ export class SubstationHud {
       )
       .join('');
 
-    // 6. Crew Actions & Event Log
+    // 6. Crew Actions, Live Physics Telemetry Strip & Event Log
     this.atlasActEl.textContent = snap.atlas.actionLabel;
     this.dexActEl.textContent = snap.dex.arms.RIGHT.actionLabel;
     this.voltActEl.textContent = snap.volt.actionLabel;
+
+    const pt = snap.physicsTelemetry;
+    const forceN = Math.round(Math.max(snap.atlas.hoistLoadForceN, pt.contactForceN));
+    const swayBadge = pt.activeAntiSway ? ' · ANTI-SWAY' : pt.laydownPerturbed ? ' · PERTURBED' : '';
+    this.physicsStripEl.textContent = `${pt.dynamicBodiesCount} RB · SWAY ${pt.slingTiltDeg.toFixed(1)}° · ${pt.onlineReroutes} A* · ${forceN} N${swayBadge}`;
+    this.physicsStripEl.title = `Live Rapier3D physics: ${pt.dynamicBodiesCount} dynamic rigid bodies · sling tilt ${pt.slingTiltDeg.toFixed(2)}° (peak ${pt.slingPeakTiltDeg.toFixed(2)}°) · ${pt.onlineReroutes} online A* reroutes · ${forceN} N live force`;
+    this.physicsStripEl.classList.toggle('active-sway', pt.activeAntiSway || pt.windGustActive);
 
     this.logEl.innerHTML = snap.eventLog
       .slice(0, 12)

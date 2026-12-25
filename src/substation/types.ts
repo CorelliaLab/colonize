@@ -80,6 +80,7 @@ export type ComponentStatus =
   | 'CARRIED_DEX'
   | 'INSTALLED'
   | 'TORQUED'
+  | 'DROPPED'
   | 'FRACTURED'
   | 'FAULT';
 
@@ -115,10 +116,18 @@ export interface Capsule3D {
 
 export interface Obb3D {
   id: string;
-  owner: 'WORLD' | 'EQUIPMENT' | 'PORCELAIN' | 'TANK_PART';
+  owner: 'WORLD' | 'EQUIPMENT' | 'PORCELAIN' | 'TANK_PART' | 'DYNAMIC_OBSTACLE';
   center: Vec3;
   halfExtents: Vec3;
   quat: Quat;
+}
+
+export interface DynamicObstacleSnapshot {
+  id: string;
+  label: string;
+  pos: Vec3;
+  quat: Quat;
+  size: Vec3;
 }
 
 export interface CameraPresetSpec {
@@ -178,8 +187,11 @@ export interface AtlasSubSnapshot {
   tcpPose: Pose3D;
   holdingComponentId: string | null;
   hoistTiltDeg: number;
+  activeAntiSway: boolean;
+  hoistLoadForceN: number;
   retreatedOutsideAfb: boolean;
   actionLabel: string;
+  plannedPath: Vec3[];
   capsules: Capsule3D[];
 }
 
@@ -211,6 +223,7 @@ export interface DexMechSnapshot {
   retreatedOutsideAfb: boolean;
   cadweldFlashActive: boolean;
   cadweldFlashPos: Vec3;
+  plannedPath: Vec3[];
   arms: {
     LEFT: DexArmSnapshot;
     RIGHT: DexArmSnapshot;
@@ -242,6 +255,7 @@ export interface VoltTechSnapshot {
   carryingPpgCluster: boolean;
   netaLeadsConnected: boolean;
   actionLabel: string;
+  plannedPath: Vec3[];
   capsules: Capsule3D[];
 }
 
@@ -350,6 +364,21 @@ export interface DroppedHardwareSnapshot {
   radiusM: number;
 }
 
+export interface SubstationPhysicsTelemetry {
+  dynamicBodiesCount: number;
+  onlineReroutes: number;
+  windGustCount: number;
+  windGustActive: boolean;
+  windGustPos: Vec3;
+  windGustDir: Vec3;
+  laydownPerturbed: boolean;
+  slingTiltDeg: number;
+  slingPeakTiltDeg: number;
+  activeAntiSway: boolean;
+  contactForceN: number;
+  physicalRepairDispatches: number;
+}
+
 export interface SubstationMetrics {
   cadweldsDone: number;
   cadweldsTotal: number;
@@ -370,6 +399,7 @@ export interface SubstationMetrics {
   maxGraspErrorMm: number;
   maxContactErrorMm: number;
   teleportViolations: number;
+  onlineReroutes: number;
   missionComplete: boolean;
   missionHaltedReason: string | null;
 }
@@ -403,6 +433,8 @@ export interface SubstationSnapshot {
   netaGates: NetaGateRecord[];
   collision: CollisionAndBoundaryReport;
   droppedHardware: DroppedHardwareSnapshot[];
+  dynamicObstacles: DynamicObstacleSnapshot[];
+  physicsTelemetry: SubstationPhysicsTelemetry;
   metrics: SubstationMetrics;
   eventLog: { timeSec: number; tag: string; text: string; severity: 'info' | 'ok' | 'warn' | 'fault' }[];
 }

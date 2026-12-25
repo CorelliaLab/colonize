@@ -61,10 +61,19 @@ async function bootstrap(): Promise<void> {
     onRepairHotspot: () => {
       sim.repairHotspotBolt();
     },
-    onInjectPorcelainFault: () => {
-      sim.injectPorcelainTiltFracture();
+    onDropLoad: () => {
+      sim.dropActiveLoadGravityTest();
       renderer.applyCameraPreset('FOCUS_CENTER_CLOSE', true);
       hud.syncButtonStates(paused, renderer.isAutoFollow(), renderer.isFlirMode());
+    },
+    onTriggerWindGust: () => {
+      sim.triggerWindGust();
+    },
+    onDropBarricade: () => {
+      sim.dropBarricadeInActivePath();
+    },
+    onPerturbLaydown: () => {
+      sim.perturbLaydownYard();
     },
   });
 
@@ -83,6 +92,11 @@ async function bootstrap(): Promise<void> {
       hud.syncButtonStates(paused, renderer.isAutoFollow(), renderer.isFlirMode());
     },
     injectHotspot: () => sim.injectLooseBusBoltHotspot(),
+    repairHotspot: () => sim.repairHotspotBolt(),
+    triggerWindGust: () => sim.triggerWindGust(),
+    dropBarricade: () => sim.dropBarricadeInActivePath(),
+    perturbLaydown: (seed?: number) => sim.perturbLaydownYard(seed),
+    dropLoad: () => sim.dropActiveLoadGravityTest(),
     setMode: async (m: SubstationSimMode) => {
       activeMode = m;
       sim.dispose();

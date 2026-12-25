@@ -141,6 +141,20 @@ export class SubstationWorldVisual {
   private droppedMeshes = new Map<string, THREE.Mesh>();
   private droppedGroup = new THREE.Group();
 
+  // Real Rapier3D Dynamic Construction Barricades
+  private obstacleMeshes = new Map<string, THREE.Group>();
+  private obstacleGroup = new THREE.Group();
+
+  // Live Online A* Planned Path Ribbons (DEX cyan, VOLT amber)
+  private dexPathLine!: THREE.Line;
+  private voltPathLine!: THREE.Line;
+  private dexPathDots = new THREE.Group();
+  private voltPathDots = new THREE.Group();
+
+  // Wind Gust Aerodynamic Streak Lines
+  private windGroup = new THREE.Group();
+  private windStreaks: THREE.Mesh[] = [];
+
   // Thermal FLIR visual mode flag
   private flirOverlay = false;
   private flirTintTargets: { mesh: THREE.Mesh; origMat: THREE.Material; flirMat: THREE.MeshStandardMaterial }[] = [];
@@ -154,7 +168,9 @@ export class SubstationWorldVisual {
     this.buildEastBuswayAndFacility();
     this.buildDynamicComponents();
     this.buildPowerFlowPulsesAndOverlays();
+    this.buildInteractivePhysicsOverlays();
     this.root.add(this.droppedGroup);
+    this.root.add(this.obstacleGroup);
   }
 
   public setFlirOverlay(enabled: boolean): void {
@@ -1345,6 +1361,142 @@ export class SubstationWorldVisual {
     this.root.add(this.arcFlashLight, this.arcFlashSphere);
   }
 
+  private buildInteractivePhysicsOverlays(): void {
+    // Live Online A* Planned Path Polylines on Yard Gravel (DEX cyan, VOLT amber)
+    const dexGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    this.dexPathLine = new THREE.Line(
+      dexGeo,
+      new THREE.LineBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.9 }),
+    );
+    this.dexPathLine.visible = false;
+    this.dexPathLine.frustumCulled = false;
+
+    const voltGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    this.voltPathLine = new THREE.Line(
+      voltGeo,
+      new THREE.LineBasicMaterial({ color: '#fb923c', transparent: true, opacity: 0.9 }),
+    );
+    this.voltPathLine.visible = false;
+    this.voltPathLine.frustumCulled = false;
+
+    this.root.add(this.dexPathLine, this.dexPathDots, this.voltPathLine, this.voltPathDots);
+
+    // Aerodynamic Wind Gust Streak Lines (visible when wind impulse hits ATLAS suspended load)
+    const streakMat = new THREE.MeshBasicMaterial({
+      color: '#e0f2fe',
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    const streakGeo = new THREE.CylinderGeometry(0.014, 0.014, 1.65, 6);
+    streakGeo.rotateZ(Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.Mesh(streakGeo, streakMat);
+      m.position.set(0, ((i % 3) - 1) * 0.42, (Math.floor(i / 3) - 0.5) * 0.72);
+      this.windStreaks.push(m);
+      this.windGroup.add(m);
+    }
+    this.windGroup.visible = false;
+    this.root.add(this.windGroup);
+  }
+
+  private makeBarricadeMesh(size: Vec3): THREE.Group {
+    const grp = new THREE.Group();
+    const w = size.x;
+    const h = size.y;
+    const d = size.z;
+
+    // Weighted dark rubber jersey base
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h * 0.24, d),
+      this.mats.darkSteel,
+    );
+    base.position.y = -h * 0.38;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    grp.add(base);
+
+    // High-visibility safety-orange barricade body
+    const orangeMat = new THREE.MeshStandardMaterial({
+      color: '#f97316',
+      roughness: 0.45,
+      metalness: 0.08,
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, h * 0.68, d * 0.72), orangeMat);
+    body.position.y = h * 0.08;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    grp.add(body);
+
+    // Reflective white OSHA barricade stripes on front & back faces
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: '#f8fafc',
+      emissive: '#e2e8f0',
+      emissiveIntensity: 0.22,
+      roughness: 0.3,
+    });
+    for (const sy of [-0.04, 0.24]) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.11, d * 0.75), stripeMat);
+      stripe.position.y = sy;
+      grp.add(stripe);
+    }
+
+    // Flashing amber hazard warning beacon on top
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.075, 0.12, 12),
+      new THREE.MeshStandardMaterial({
+        color: '#f59e0b',
+        emissive: '#f59e0b',
+        emissiveIntensity: 1.6,
+        roughness: 0.25,
+      }),
+    );
+    beacon.position.y = h * 0.48;
+    grp.add(beacon);
+
+    return grp;
+  }
+
+  private syncPlannedPathVisual(
+    line: THREE.Line,
+    dotsGroup: THREE.Group,
+    path: Vec3[],
+    dotColor: string,
+  ): void {
+    if (path.length < 2) {
+      line.visible = false;
+      dotsGroup.visible = false;
+      return;
+    }
+    let totalLen = 0;
+    for (let i = 1; i < path.length; i++) {
+      totalLen += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
+    }
+    if (totalLen < 0.35) {
+      line.visible = false;
+      dotsGroup.visible = false;
+      return;
+    }
+
+    const pts = path.map((p) => new THREE.Vector3(p.x, 0.06, p.z));
+    line.geometry.dispose();
+    line.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+    line.visible = true;
+
+    // Render crisp waypoint node discs for turns/goal along the live A* route
+    while (dotsGroup.children.length > 0) {
+      dotsGroup.remove(dotsGroup.children[0]);
+    }
+    const dotGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.02, 10);
+    const dotMat = new THREE.MeshBasicMaterial({ color: dotColor });
+    for (let i = 1; i < path.length; i++) {
+      const m = new THREE.Mesh(dotGeo, dotMat);
+      m.position.set(path[i].x, 0.065, path[i].z);
+      dotsGroup.add(m);
+    }
+    dotsGroup.visible = true;
+  }
+
   public update(snap: SubstationSnapshot, dt: number, animTime: number): void {
     const sw = snap.switchgear;
     const el = snap.electrical;
@@ -1522,6 +1674,42 @@ export class SubstationWorldVisual {
       }
       m.position.set(d.pos.x, d.pos.y, d.pos.z);
       m.quaternion.set(d.quat.x, d.quat.y, d.quat.z, d.quat.w);
+    }
+
+    // 9. Sync Real 85 kg Rapier3D Dynamic Construction Barricades
+    const liveObsIds = new Set<string>();
+    for (const o of snap.dynamicObstacles) {
+      liveObsIds.add(o.id);
+      let grp = this.obstacleMeshes.get(o.id);
+      if (!grp) {
+        grp = this.makeBarricadeMesh(o.size);
+        this.obstacleMeshes.set(o.id, grp);
+        this.obstacleGroup.add(grp);
+      }
+      grp.position.set(o.pos.x, o.pos.y, o.pos.z);
+      grp.quaternion.set(o.quat.x, o.quat.y, o.quat.z, o.quat.w);
+    }
+    for (const [id, grp] of this.obstacleMeshes) {
+      if (!liveObsIds.has(id)) {
+        this.obstacleGroup.remove(grp);
+        this.obstacleMeshes.delete(id);
+      }
+    }
+
+    // 10. Sync Live Online A* Planned Navigation Ribbons
+    this.syncPlannedPathVisual(this.dexPathLine, this.dexPathDots, snap.dex.plannedPath, '#38bdf8');
+    this.syncPlannedPathVisual(this.voltPathLine, this.voltPathDots, snap.volt.plannedPath, '#fb923c');
+
+    // 11. Animate Aerodynamic Wind Gust Streaks when lateral impulse hits hoisted load
+    const pt = snap.physicsTelemetry;
+    this.windGroup.visible = pt.windGustActive;
+    if (pt.windGustActive) {
+      this.windGroup.position.set(pt.windGustPos.x, pt.windGustPos.y, pt.windGustPos.z);
+      this.windGroup.rotation.y = Math.atan2(-pt.windGustDir.z, pt.windGustDir.x);
+      for (let i = 0; i < this.windStreaks.length; i++) {
+        const phase = ((animTime * 4.5 + i * 0.27) % 1) - 0.5;
+        this.windStreaks[i].position.x = phase * 3.4;
+      }
     }
   }
 }
